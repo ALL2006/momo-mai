@@ -1,0 +1,15 @@
+{
+  "name": "douyin-ai-hackathon-2026",
+  "version": "1.0.0",
+  "private": true,
+  "description": "抖音AI创变者·山西站互动空间参赛作品",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "zip": "vite build && cd dist && zip -r ../submit.zip . && echo 'submit.zip ready'"
+  },
+  "devDependencies": {
+    "vite": "^6"
+  }
+}
