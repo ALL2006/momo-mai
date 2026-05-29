@@ -1,18 +1,20 @@
-# 项目状态 — 抖音AI创变者黑客松作品
+# 项目状态 — 墨脉 · 抖音AI创变者黑客松
 
 > 每轮AI会话结束后更新此文件。新AI启动时先读本文件。
-> 最后更新：2026-05-29（Session 001 — 项目初始化）
+> 最后更新：2026-05-29（Session 003 — 笔画管理器+端点检测+回路检测）
 
-## 完成度：5%
+## 完成度：35%
 
 ```
-项目骨架      ██░░░░░░░░  10%  — 搭建中
-Canvas引擎    ░░░░░░░░░░   0%  — 未开始
-场景系统      ░░░░░░░░░░   0%  — 未开始
-核心玩法      ░░░░░░░░░░   0%  — 未开始
-交互系统      ░░░░░░░░░░   0%  — 未开始
-视觉效果      ░░░░░░░░░░   0%  — 未开始
-UI覆盖层      ░░░░░░░░░░   0%  — 未开始
+项目骨架      ██████████ 100%  — 完成
+Canvas引擎    ██████████ 100%  — 完成（Game循环+场景管理+输入管理+resize）
+宣纸+墨迹     ██████████ 100%  — 完成（宣纸纹理+速度→粗细+平滑路径+呼吸波动）
+场景流转      ██████░░░░  60%  — Boot/Menu/Play可用，EndScene未更新
+笔画管理+检测  ██████████ 100%  — 完成（StrokeManager+ConnectionDetector+LoopDetector+光晕）
+气流动画      ░░░░░░░░░░   0%  — 未开始
+四种墨切换     ░░░░░░░░░░   0%  — 未开始
+UI覆盖层      ░░░░░░░░░░   0%  — 未开始（墨色栏/图鉴按钮/图鉴面板）
+墨灵系统      ░░░░░░░░░░   0%  — 未开始
 音效          ░░░░░░░░░░   0%  — 未开始
 性能优化      ░░░░░░░░░░   0%  — 未开始
 提交打包      ░░░░░░░░░░   0%  — 未开始
@@ -20,42 +22,70 @@ UI覆盖层      ░░░░░░░░░░   0%  — 未开始
 
 ## 已完成
 
-- [x] 目录结构搭建（src/core, src/scenes, src/entities, src/ui, src/effects, src/utils, src/styles, public/assets/*）
+- [x] 目录结构搭建（src/core, src/scenes, src/entities, src/ui, src/effects, src/utils, src/styles, public/assets）
 - [x] CLAUDE.md — AI宪法
 - [x] .ai/STATUS.md — 进度地图
-- [x] package.json — Vite + 依赖管理
-- [x] vite.config.js — 构建配置
-- [x] .gitignore
-- [x] index.html — 入口HTML
-- [x] README.md
+- [x] package.json / vite.config.js / .gitignore / index.html / README.md
 - [x] 4个模板文件（_template-scene/entity/ui/effect.js）
-- [x] 核心模块scaffold（Game.js, Scene.js, SceneManager.js, InputManager.js, AudioManager.js, AssetLoader.js）
-- [x] 场景scaffold（BootScene.js, MenuScene.js, PlayScene.js, EndScene.js）
-- [x] 工具模块scaffold（canvas.js, math.js, storage.js）
-- [x] 基础模块scaffold（main.js, config.js, constants.js, eventBus.js, tween.js, store.js）
-- [x] main.css 基础样式
 - [x] npm install 完成
+- [x] 产品设计文档 `docs/momo-product-foundation.md`
+- [x] **Canvas引擎核心**（Session 002）
+  - [x] Game.js — 60fps rAF循环、dt计算、try-catch、resize支持
+  - [x] Scene.js — 完整生命周期（enter/update/render/pause/resume/exit）
+  - [x] SceneManager.js — change/push/pop场景栈管理
+  - [x] InputManager.js — touch+mouse统一、justPressed/Released、prevX/Y/speed、坐标修复
+  - [x] config.js — 宣纸色/墨迹参数/DPR上限/调试开关
+  - [x] constants.js — STROKE事件/INK_TYPES枚举/INK_CONFIG视觉
+  - [x] eventBus.js — 发布/订阅
+  - [x] main.js — 启动+resize防抖
+  - [x] utils/canvas.js — DPR上限+setTransform
+- [x] **宣纸纹理+墨迹渲染**（Session 002）
+  - [x] PlayScene — 宣纸背景(底色+像素噪点+纤维线条) + 墨迹引擎(圆+梯形填充)
+  - [x] 速度→宽度映射（快→细2px，慢→粗12px，指数平滑）
+  - [x] 边缘sin呼吸波动效果
+  - [x] BootScene/MenuScene — 墨脉主题配色
+  - [x] main.css — 宣纸色背景
+- [x] store.js / tween.js / utils/math.js / utils/storage.js — scaffold完成
+- [x] **笔画管理+端点检测+回路检测**（Session 003）
+  - [x] StrokeManager.js — 笔画数据管理 + 节点提取（方向变化>45°取拐点）
+  - [x] ConnectionDetector.js — 端点距离<20px自动连接 + 无向邻接图
+  - [x] LoopDetector.js — DFS检测简单环（长度>=3）+ 去重
+  - [x] PlayScene集成 — 笔画完成→连接检测→回路检测→金色光晕0.8s淡出
+  - [x] 连接虚线渲染（跨笔画端点间虚线）
+  - [x] 回路光晕渲染（金色多边形填充+描边）
 
 ## 未开始
 
-- [ ] 确定创意方向（docs/game-flow.md）
-- [ ] 实现Canvas引擎核心循环（core/Game.js 完善）
-- [ ] 实现场景管理（core/Scene.js + SceneManager.js 完善）
-- [ ] 实现输入管理（core/InputManager.js 完善）
-- [ ] 实现主玩法逻辑（scenes/PlayScene.js）
-- [ ] 视觉效果打磨（effects/）
-- [ ] UI界面（ui/）
-- [ ] 音效（core/AudioManager.js）
-- [ ] 性能优化
-- [ ] 构建打包测试
-- [ ] 抖音虚拟创作平台上传
+- [ ] **气流动画 QiFlowEngine** — 沿回路的光点流动+拖尾
+- [ ] **墨灵系统 SpiritManager** — 诞生逻辑+行为状态机+渲染
+- [ ] **四种墨切换** — 底部墨色栏UI+不同墨效果
+- [ ] **墨灵图鉴系统** — GuideScene+图鉴面板
+- [ ] **音效系统** — Web Audio API（回路闭合音+墨灵诞生音）
+- [ ] **性能优化** — 对象池、离屏Canvas、帧率稳定
+- [ ] **构建打包测试** — vite build + ZIP ≤ 8MB
+- [ ] **EndScene** — 更新为墨脉主题或移除
 
 ## 已知问题
 
-（无）
+1. ~~InputManager坐标乘DPR导致偏移~~ → **已修复**（Session 002）
+2. 宣纸纹理噪点在截图/录屏中不太明显（真实体验肉眼可见）
+3. Playwright模拟鼠标速度均匀，线条粗细变化需真实触摸体现
+4. terser未安装，需要 `npx vite build --minify false` 或安装terser
+
+## 关键架构决策
+
+| 决策 | 原因 |
+|------|------|
+| 墨迹用「圆+梯形」填充而非ctx.stroke() | 避免lineWidth切换产生接缝 |
+| 速度映射用指数平滑(widthSmooth=0.35) | 防止宽度突变，模拟毛笔笔锋过渡 |
+| 宣纸纹理离屏Canvas一次性生成 | 避免每帧重算噪点 |
+| DPR上限3 | 避免超高分屏(4K手机)性能问题 |
+| 坐标用CSS像素(clientX-rect.left) | ctx已被DPR scale，不需要额外缩放 |
+| 节点提取用方向变化>45° | 拐点检测简单高效，单条笔画2~8个节点 |
+| 连接距离阈值20px | 手机屏幕上手指精度约10px，20px给足够容错 |
+| 环ID用排序后拼接 | 同一个环无论遍历方向得到相同ID |
+| 每次笔画完成重新全量检测 | 笔画数<50时性能可接受，避免增量维护复杂度 |
 
 ## 下一步
 
-- 确定创意方向
-- 实现Canvas引擎核心循环（Game.js + canvas适配）
-- 实现场景基类和场景管理器
+→ 见 `.ai/sessions/004-qi-flow-engine.md`

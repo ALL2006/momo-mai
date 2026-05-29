@@ -1,55 +1,376 @@
 /**
  * @module PlayScene
- * @description 主玩法场景——核心游戏逻辑在这里
+ * @description 主画布场景——宣纸纹理背景 + 墨迹渲染引擎 + 回路检测
+ *              核心体验：手指在宣纸上画墨迹，端点自动连接，闭合回路触发光晕特效
  * @exports PlayScene
- * @dependencies Scene, EventBus, store, EndScene
- * @status scaffold
+ * @dependencies Scene, config, constants, eventBus, StrokeManager, ConnectionDetector, LoopDetector
+ * @status complete
  */
 
 import { Scene } from '../core/Scene.js';
-import { store } from '../store.js';
 import { config } from '../config.js';
+import { INK_TYPES, INK_CONFIG, EVENTS } from '../constants.js';
+import { eventBus } from '../eventBus.js';
+import { StrokeManager } from '../entities/StrokeManager.js';
+import { ConnectionDetector } from '../systems/ConnectionDetector.js';
+import { LoopDetector } from '../systems/LoopDetector.js';
+
+/** 回路光晕持续时间（秒） */
+const GLOW_DURATION = 0.8;
+/** 回路光晕最大透明度 */
+const GLOW_MAX_ALPHA = 0.35;
+/** 连接虚线透明度 */
+const CONNECTION_ALPHA = 0.4;
 
 export class PlayScene extends Scene {
   enter() {
     super.enter();
-    // 重置当前局分数
-    store.resetRun();
-    this._gameTime = 0;
-    // TODO: 初始化游戏实体
+
+    /** @type {StrokeManager} 笔画管理器 */
+    this._strokeMgr = new StrokeManager();
+    /** @type {ConnectionDetector} 端点连接检测器 */
+    this._connDetector = new ConnectionDetector();
+    /** @type {LoopDetector} 回路检测器 */
+    this._loopDetector = new LoopDetector();
+
+    /** @type {Object|null} 当前正在画的笔画 */
+    this._currentStroke = null;
+    /** 当前墨色类型 */
+    this._inkType = INK_TYPES.XUAN;
+    /** 全局时间（秒，用于呼吸动画） */
+    this._time = 0;
+
+    /**
+     * 活跃的光晕特效列表
+     * @type {Array<{nodes:Array, startTime:number}>}
+     */
+    this._glows = [];
+
+    /**
+     * 节点ID→坐标映射（每次连接检测后更新）
+     * @type {Map<string, {x:number, y:number}>}
+     */
+    this._nodePositions = new Map();
+
+    // 监听回路检测事件——添加光晕特效
+    this._unsubLoop = eventBus.on(EVENTS.LOOP_DETECTED, (data) => {
+      this._glows.push({
+        nodes: data.nodes,
+        startTime: this._time,
+      });
+    });
+
+    // 生成宣纸纹理（离屏Canvas，一次性生成）
+    this._generatePaperTexture();
   }
 
-  update(dt) {
-    this._gameTime += dt;
-    // TODO: 核心游戏逻辑
+  /**
+   * 每帧更新——处理输入、收集笔画点
+   * @param {number} dt
+   * @param {import('../core/InputManager.js').InputManager} input
+   */
+  update(dt, input) {
+    this._time += dt;
 
-    // 临时：点击5秒后结束游戏
-    if (this._gameTime > 5 && this.input.tapped) {
-      store.addScore(Math.floor(this._gameTime * 10));
-      import('./EndScene.js').then(({ EndScene }) => {
-        this.game.sceneManager.change(EndScene);
-      });
+    // 开始新笔画
+    if (input.justPressed) {
+      this._currentStroke = {
+        points: [{ x: input.x, y: input.y, time: this._time }],
+        inkType: this._inkType,
+      };
+      eventBus.emit(EVENTS.STROKE_START, { x: input.x, y: input.y });
+    }
+
+    // 持续记录笔画点（手指移动中）
+    if (input.isDown && this._currentStroke) {
+      const pts = this._currentStroke.points;
+      const last = pts[pts.length - 1];
+      const dx = input.x - last.x;
+      const dy = input.y - last.y;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+
+      // 只有移动超过最小采样间距才记录，避免点堆积
+      if (dist >= config.ink.minSampleDist) {
+        pts.push({ x: input.x, y: input.y, time: this._time });
+      }
+    }
+
+    // 结束笔画
+    if (input.justReleased && this._currentStroke) {
+      if (this._currentStroke.points.length > 1) {
+        // 1. 添加到笔画管理器
+        const stroke = this._strokeMgr.addStroke(
+          this._currentStroke.points,
+          this._currentStroke.inkType
+        );
+
+        // 2. 重新检测连接
+        const allNodes = this._strokeMgr.getNodes();
+        const result = this._connDetector.detect(allNodes);
+
+        // 3. 更新节点坐标映射
+        this._nodePositions.clear();
+        for (const node of allNodes) {
+          this._nodePositions.set(node.id, { x: node.x, y: node.y });
+        }
+
+        // 4. 回路检测
+        this._loopDetector.detect(result.adjacency, this._nodePositions);
+      }
+      this._currentStroke = null;
+      eventBus.emit(EVENTS.STROKE_END);
+    }
+
+    // 清理过期光晕
+    this._glows = this._glows.filter(
+      g => (this._time - g.startTime) < GLOW_DURATION
+    );
+  }
+
+  /**
+   * 渲染——宣纸背景 → 已有笔画 → 连接线 → 回路光晕 → 当前笔画
+   * @param {CanvasRenderingContext2D} ctx
+   */
+  render(ctx) {
+    // 1. 宣纸纹理背景
+    if (this._paperCanvas) {
+      ctx.drawImage(this._paperCanvas, 0, 0);
+    }
+
+    // 2. 所有已完成的笔画
+    const strokes = this._strokeMgr.getStrokes();
+    for (const stroke of strokes) {
+      this._renderStroke(ctx, stroke);
+    }
+
+    // 3. 连接虚线（跨笔画的自动连接）
+    this._renderConnections(ctx);
+
+    // 4. 回路光晕特效
+    this._renderGlows(ctx);
+
+    // 5. 当前正在画的笔画（实时反馈，最顶层）
+    if (this._currentStroke) {
+      this._renderStroke(ctx, this._currentStroke);
     }
   }
 
-  render(ctx) {
-    const { width, height } = this.game;
+  /**
+   * 渲染跨笔画的连接虚线
+   * @param {CanvasRenderingContext2D} ctx
+   */
+  _renderConnections(ctx) {
+    const connections = this._connDetector.getConnections();
+    if (connections.length === 0) return;
 
-    // 背景
-    ctx.fillStyle = '#0F3460';
-    ctx.fillRect(0, 0, width, height);
+    ctx.save();
+    ctx.strokeStyle = `rgba(26,26,26,${CONNECTION_ALPHA})`;
+    ctx.setLineDash([4, 4]);
+    ctx.lineWidth = 1;
 
-    // TODO: 绘制游戏内容
+    for (const conn of connections) {
+      ctx.beginPath();
+      ctx.moveTo(conn.nodeA.x, conn.nodeA.y);
+      ctx.lineTo(conn.nodeB.x, conn.nodeB.y);
+      ctx.stroke();
+    }
 
-    // 临时：显示时间
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = '20px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText(`游戏时间: ${this._gameTime.toFixed(1)}s`, width / 2, height * 0.5);
-    ctx.font = '14px sans-serif';
-    ctx.fillStyle = '#AAAACC';
-    ctx.fillText('5秒后点击可结束', width / 2, height * 0.57);
-    ctx.textAlign = 'start';
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+
+  /**
+   * 渲染回路光晕特效
+   * 光晕随时间淡出，在回路区域填充半透明多边形
+   * @param {CanvasRenderingContext2D} ctx
+   */
+  _renderGlows(ctx) {
+    if (this._glows.length === 0) return;
+
+    ctx.save();
+
+    for (const glow of this._glows) {
+      const elapsed = this._time - glow.startTime;
+      const progress = elapsed / GLOW_DURATION; // 0→1
+
+      // 二次衰减：快速亮起然后缓慢消退
+      const alpha = GLOW_MAX_ALPHA * (1 - progress * progress);
+      if (alpha <= 0) continue;
+
+      // 用回路节点构成多边形
+      ctx.fillStyle = `rgba(255,215,0,${alpha})`;
+      ctx.beginPath();
+      const first = glow.nodes[0];
+      ctx.moveTo(first.x, first.y);
+      for (let i = 1; i < glow.nodes.length; i++) {
+        ctx.lineTo(glow.nodes[i].x, glow.nodes[i].y);
+      }
+      ctx.closePath();
+      ctx.fill();
+
+      // 光晕边缘发光（柔和描边）
+      ctx.strokeStyle = `rgba(255,215,0,${alpha * 0.6})`;
+      ctx.lineWidth = 3;
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+
+  /**
+   * 渲染单条墨迹笔画
+   * 用「圆+梯形」填充法实现变宽度平滑墨迹：
+   * - 每个采样点画一个圆（半径=该点宽度/2），保证连接平滑
+   * - 相邻点之间画梯形，实现宽度渐变过渡
+   * - 边缘叠加sin波动实现呼吸感
+   *
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {Object} stroke - 笔画数据 { points, inkType }
+   */
+  _renderStroke(ctx, stroke) {
+    const points = stroke.points;
+    if (points.length < 2) return;
+
+    const widths = this._calcWidths(points);
+    const inkConf = INK_CONFIG[stroke.inkType] || INK_CONFIG[INK_TYPES.XUAN];
+
+    ctx.fillStyle = inkConf.color;
+
+    // ① 每个点画圆，保证连接处平滑无断裂
+    for (let i = 0; i < points.length; i++) {
+      const p = points[i];
+      // 边缘呼吸波动：用sin函数让墨迹边缘微微颤动
+      const breath = Math.sin(
+        this._time * config.ink.breathFreq + i * 0.3
+      ) * config.ink.breathAmp;
+      const r = Math.max(0.5, (widths[i] + breath) / 2);
+
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // ② 相邻点之间画梯形，实现宽度渐变的平滑过渡
+    for (let i = 1; i < points.length; i++) {
+      const p0 = points[i - 1];
+      const p1 = points[i];
+
+      // 每段的宽度也加上呼吸波动
+      const breath0 = Math.sin(
+        this._time * config.ink.breathFreq + (i - 1) * 0.3
+      ) * config.ink.breathAmp;
+      const breath1 = Math.sin(
+        this._time * config.ink.breathFreq + i * 0.3
+      ) * config.ink.breathAmp;
+
+      const r0 = Math.max(0.5, (widths[i - 1] + breath0) / 2);
+      const r1 = Math.max(0.5, (widths[i] + breath1) / 2);
+
+      // 计算垂直于线段方向的偏移
+      const angle = Math.atan2(p1.y - p0.y, p1.x - p0.x);
+      const perpX = Math.cos(angle + Math.PI / 2);
+      const perpY = Math.sin(angle + Math.PI / 2);
+
+      ctx.beginPath();
+      ctx.moveTo(p0.x + perpX * r0, p0.y + perpY * r0);
+      ctx.lineTo(p1.x + perpX * r1, p1.y + perpY * r1);
+      ctx.lineTo(p1.x - perpX * r1, p1.y - perpY * r1);
+      ctx.lineTo(p0.x - perpX * r0, p0.y - perpY * r0);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+
+  /**
+   * 根据速度计算每个点的笔画宽度
+   * 核心公式：速度快→细（minWidth），速度慢→粗（maxWidth）
+   * 用指数平滑避免宽度突变
+   *
+   * @param {Array<{x:number, y:number, time:number}>} points
+   * @returns {number[]} 每个点的宽度
+   */
+  _calcWidths(points) {
+    const { minWidth, maxWidth, speedThreshold, widthSmooth } = config.ink;
+    const widths = new Array(points.length);
+
+    // 起始点用中等宽度（起笔不会太突兀）
+    widths[0] = (minWidth + maxWidth) * 0.5;
+
+    for (let i = 1; i < points.length; i++) {
+      const p0 = points[i - 1];
+      const p1 = points[i];
+      const dx = p1.x - p0.x;
+      const dy = p1.y - p0.y;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      const dt = p1.time - p0.time;
+      const speed = dt > 0.001 ? dist / dt : 0;
+
+      // 线性映射速度→宽度：t=0（慢）→maxWidth，t=1（快）→minWidth
+      const t = Math.min(speed / speedThreshold, 1);
+      const targetWidth = maxWidth - (maxWidth - minWidth) * t;
+
+      // 指数平滑：与上一个宽度插值，避免突变
+      widths[i] = widths[i - 1] * (1 - widthSmooth) + targetWidth * widthSmooth;
+    }
+
+    return widths;
+  }
+
+  /**
+   * 生成宣纸纹理（离屏Canvas，一次性生成）
+   * 三层叠加：底色 → 像素级噪点 → 纤维线条
+   */
+  _generatePaperTexture() {
+    const w = Math.ceil(this.width);
+    const h = Math.ceil(this.height);
+
+    this._paperCanvas = document.createElement('canvas');
+    this._paperCanvas.width = w;
+    this._paperCanvas.height = h;
+
+    const pctx = this._paperCanvas.getContext('2d');
+
+    // 第1层：底色（宣纸暖白色）
+    pctx.fillStyle = config.paper.baseColor;
+    pctx.fillRect(0, 0, w, h);
+
+    // 第2层：像素级噪点（模拟宣纸颗粒感）
+    const imageData = pctx.getImageData(0, 0, w, h);
+    const data = imageData.data;
+    const strength = config.paper.noiseStrength;
+    for (let i = 0; i < data.length; i += 4) {
+      const noise = (Math.random() - 0.5) * strength;
+      // 对RGB三个通道施加相同噪声，保持灰度偏移
+      data[i] = Math.min(255, Math.max(0, data[i] + noise));
+      data[i + 1] = Math.min(255, Math.max(0, data[i + 1] + noise));
+      data[i + 2] = Math.min(255, Math.max(0, data[i + 2] + noise));
+    }
+    pctx.putImageData(imageData, 0, 0);
+
+    // 第3层：纤维纹理（随机细线条模拟宣纸纤维丝）
+    pctx.globalAlpha = 0.025;
+    pctx.strokeStyle = '#8B7355';
+    for (let i = 0; i < config.paper.fiberCount; i++) {
+      const x = Math.random() * w;
+      const y = Math.random() * h;
+      const len = 15 + Math.random() * 50;
+      const angle = Math.random() * Math.PI;
+      pctx.beginPath();
+      pctx.moveTo(x, y);
+      pctx.lineTo(x + Math.cos(angle) * len, y + Math.sin(angle) * len);
+      pctx.lineWidth = 0.3 + Math.random() * 0.8;
+      pctx.stroke();
+    }
+    pctx.globalAlpha = 1;
+  }
+
+  /**
+   * 窗口resize回调——重新生成宣纸纹理
+   * @param {number} width
+   * @param {number} height
+   */
+  onResize(width, height) {
+    this._generatePaperTexture();
   }
 
   pause() {
@@ -62,6 +383,17 @@ export class PlayScene extends Scene {
 
   exit() {
     super.exit();
-    // TODO: 清理游戏实体、解绑事件
+    // 取消事件订阅
+    if (this._unsubLoop) {
+      this._unsubLoop();
+    }
+    // 清理资源
+    this._strokeMgr.clear();
+    this._connDetector.clear();
+    this._loopDetector.clear();
+    this._glows = [];
+    this._nodePositions.clear();
+    this._currentStroke = null;
+    this._paperCanvas = null;
   }
 }

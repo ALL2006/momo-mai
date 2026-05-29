@@ -1,13 +1,14 @@
 /**
  * @module main
- * @description 启动入口——初始化Canvas、创建Game实例、启动游戏循环
+ * @description 启动入口——初始化Canvas、创建Game实例、监听resize自适应
  * @exports 无（副作用模块）
- * @dependencies Game, canvas utils
- * @status scaffold
+ * @dependencies Game, canvas utils, config
+ * @status complete
  */
 
 import { Game } from './core/Game.js';
 import { initCanvas } from './utils/canvas.js';
+import { config } from './config.js';
 import './styles/main.css';
 
 try {
@@ -21,6 +22,16 @@ try {
   // 创建游戏实例并启动
   const game = new Game({ canvas, ctx, width, height });
   game.start();
+
+  // 窗口resize自适应（防抖150ms）
+  let resizeTimer = null;
+  window.addEventListener('resize', () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      const result = initCanvas(canvasEl);
+      game.resize(result.ctx, result.width, result.height);
+    }, 150);
+  });
 } catch (err) {
   // 全局兜底——硬性约束：出错显示友好提示
   console.error('[启动失败]', err);

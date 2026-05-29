@@ -1,34 +1,33 @@
 /**
  * @module BootScene
- * @description 加载屏——初始化资源、显示进度条，完成后跳转MenuScene
+ * @description 加载屏——品牌展示"墨脉"，快速过渡到MenuScene
  * @exports BootScene
- * @dependencies Scene, SceneManager, AssetLoader, MenuScene
- * @status scaffold
+ * @dependencies Scene, MenuScene, config
+ * @status complete
  */
 
 import { Scene } from '../core/Scene.js';
+import { config } from '../config.js';
 
 export class BootScene extends Scene {
   enter() {
     super.enter();
     this._progress = 0;
     this._ready = false;
+    this._elapsed = 0;
+    /** 防止重复触发场景切换 */
+    this._transitioning = false;
 
-    // TODO: 在这里添加资源加载
-    // const loader = new AssetLoader();
-    // loader.addManifest({...});
-    // await loader.waitAll();
-
-    // 暂时直接跳转（有资源时改为加载完成后跳转）
-    setTimeout(() => {
-      this._ready = true;
-    }, 500);
+    // 无外部资源需要加载，300ms后标记就绪
+    setTimeout(() => { this._ready = true; }, 300);
   }
 
   update(dt) {
-    this._progress = Math.min(this._progress + dt * 2, 1);
-    if (this._ready && this._progress >= 1) {
-      // 动态导入避免循环依赖
+    this._elapsed += dt;
+    this._progress = Math.min(this._elapsed / 0.5, 1);
+
+    if (this._ready && this._progress >= 1 && !this._transitioning) {
+      this._transitioning = true;
       import('./MenuScene.js').then(({ MenuScene }) => {
         this.game.sceneManager.change(MenuScene);
       });
@@ -38,28 +37,33 @@ export class BootScene extends Scene {
   render(ctx) {
     const { width, height } = this.game;
 
-    // 背景
-    ctx.fillStyle = '#1A1A2E';
+    // 宣纸色背景
+    ctx.fillStyle = config.canvas.bgColor;
     ctx.fillRect(0, 0, width, height);
 
-    // 进度条背景
-    const barW = width * 0.6;
-    const barH = 6;
-    const barX = (width - barW) / 2;
-    const barY = height / 2;
+    // "墨脉" 标题
+    ctx.fillStyle = 'rgba(26,26,26,0.7)';
+    ctx.font = 'bold 28px serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('墨脉', width / 2, height * 0.44);
 
-    ctx.fillStyle = '#333355';
+    // 进度条
+    const barW = width * 0.3;
+    const barH = 2;
+    const barX = (width - barW) / 2;
+    const barY = height * 0.52;
+
+    ctx.fillStyle = 'rgba(26,26,26,0.12)';
     ctx.fillRect(barX, barY, barW, barH);
 
-    // 进度条前景
-    ctx.fillStyle = '#E94560';
+    ctx.fillStyle = 'rgba(26,26,26,0.5)';
     ctx.fillRect(barX, barY, barW * this._progress, barH);
 
-    // 提示文字
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = '16px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('加载中...', width / 2, barY - 20);
+    // 提示
+    ctx.font = '12px serif';
+    ctx.fillStyle = 'rgba(26,26,26,0.35)';
+    ctx.fillText('墨韵初开...', width / 2, barY + 24);
+
     ctx.textAlign = 'start';
   }
 

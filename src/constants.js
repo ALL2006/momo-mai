@@ -1,9 +1,9 @@
 /**
  * @module constants
- * @description 事件名/状态枚举/提示文案——所有魔法字符串集中管理
- * @exports EVENTS, STATES, TEXTS
+ * @description 事件名/状态枚举/墨色类型——所有魔法字符串集中管理
+ * @exports EVENTS, STATES, INK_TYPES, INK_CONFIG, TEXTS
  * @dependencies 无
- * @status scaffold
+ * @status complete
  */
 
 /** 事件名——模块间通信用 */
@@ -20,12 +20,54 @@ export const EVENTS = {
   GAME_OVER: 'game:over',
   GAME_RESTART: 'game:restart',
 
-  /** 分数 */
-  SCORE_CHANGE: 'score:change',
+  /** 笔画生命周期 */
+  STROKE_START: 'stroke:start',
+  STROKE_MOVE: 'stroke:move',
+  STROKE_END: 'stroke:end',
+
+  /** 核心机制 */
+  LOOP_DETECTED: 'loop:detected',
+  SPIRIT_BORN: 'spirit:born',
 
   /** 输入 */
   INPUT_TAP: 'input:tap',
   INPUT_SWIPE: 'input:swipe',
+};
+
+/** 墨色类型枚举 */
+export const INK_TYPES = {
+  /** 玄墨（黑）— 默认经脉，气平稳流动 */
+  XUAN: 'xuan',
+  /** 朱墨（红）— 放大器，气经过时能量翻倍 */
+  ZHU: 'zhu',
+  /** 青墨（蓝绿）— 气变慢但传播到所有连接经脉 */
+  QING: 'qing',
+  /** 金墨（金）— 诞生3只墨灵后解锁，稀有墨灵 */
+  JIN: 'jin',
+};
+
+/** 墨色视觉配置 */
+export const INK_CONFIG = {
+  [INK_TYPES.XUAN]: {
+    name: '玄墨',
+    color: 'rgba(26,26,26,0.85)',
+    glowColor: 'rgba(26,26,26,0.3)',
+  },
+  [INK_TYPES.ZHU]: {
+    name: '朱墨',
+    color: 'rgba(194,58,43,0.85)',
+    glowColor: 'rgba(232,69,58,0.3)',
+  },
+  [INK_TYPES.QING]: {
+    name: '青墨',
+    color: 'rgba(42,110,110,0.85)',
+    glowColor: 'rgba(63,191,191,0.3)',
+  },
+  [INK_TYPES.JIN]: {
+    name: '金墨',
+    color: 'rgba(196,149,58,0.85)',
+    glowColor: 'rgba(255,215,0,0.3)',
+  },
 };
 
 /** 游戏状态枚举 */
@@ -40,11 +82,7 @@ export const STATES = {
 /** 提示文案 */
 export const TEXTS = {
   ERROR_GENERIC: '哎呀，出错了，请重启试试吧~',
-  LOADING: '加载中...',
-  TAP_TO_START: '点击开始',
+  LOADING: '墨韵初开...',
+  TAP_TO_START: '点此落笔',
   GAME_OVER: '游戏结束',
-  SCORE: '得分',
-  BEST: '最高分',
-  RESTART: '再来一次',
-  BACK: '返回',
 };

@@ -3,7 +3,7 @@
  * @description 所有可调参数集中管理——AI调参只改这一个文件
  * @exports config
  * @dependencies 无
- * @status scaffold
+ * @status complete
  */
 
 export const config = {
@@ -12,9 +12,41 @@ export const config = {
     /** 设计稿宽度（逻辑像素），所有坐标基于此设计稿 */
     designWidth: 375,
     /** 设计稿高度 */
-    designHeight: 667,
-    /** 背景色 */
-    bgColor: '#1A1A2E',
+    designHeight: 812,
+    /** 背景色（宣纸色） */
+    bgColor: '#f5f0e8',
+    /** DPR上限（避免高分辨率设备像素过多导致性能问题） */
+    maxDPR: 3,
+  },
+
+  /** 墨迹参数 */
+  ink: {
+    /** 最细笔画宽度（速度快时） */
+    minWidth: 2,
+    /** 最粗笔画宽度（速度慢时） */
+    maxWidth: 12,
+    /** 速度阈值（px/s），超过此速度笔画达到最细 */
+    speedThreshold: 800,
+    /** 宽度平滑系数（0~1，越小越平滑，越大越跟随原始值） */
+    widthSmooth: 0.35,
+    /** 默认墨色 RGBA */
+    color: 'rgba(26,26,26,0.85)',
+    /** 边缘呼吸波动幅度（px） */
+    breathAmp: 0.6,
+    /** 边缘呼吸频率 */
+    breathFreq: 2.5,
+    /** 采样最小间距（px），小于此距离不记录新点 */
+    minSampleDist: 2,
+  },
+
+  /** 宣纸纹理参数 */
+  paper: {
+    /** 底色 */
+    baseColor: '#f5f0e8',
+    /** 噪点强度（RGB偏移范围，±此值） */
+    noiseStrength: 12,
+    /** 纤维线条数量 */
+    fiberCount: 60,
   },
 
   /** 游戏通用 */
@@ -23,11 +55,6 @@ export const config = {
     maxFPS: 60,
     /** 目标帧时间（毫秒） */
     targetFrameTime: 1000 / 60,
-  },
-
-  /** 场景过渡动画时长（秒） */
-  transition: {
-    duration: 0.3,
   },
 
   /** 调试模式 */

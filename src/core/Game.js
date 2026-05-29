@@ -3,7 +3,7 @@
  * @description 游戏主循环 + 生命周期管理——requestAnimationFrame驱动60fps
  * @exports Game
  * @dependencies SceneManager, InputManager, config
- * @status scaffold
+ * @status complete
  */
 
 import { config } from '../config.js';
@@ -74,17 +74,27 @@ export class Game {
       this._fpsTimer = 0;
     }
 
-    // 更新
-    this.input.update();
+    // 更新输入（传入dt用于速度计算）
+    this.input.update(dt);
+
+    // 更新当前场景（try-catch防止单场景崩溃影响循环）
     const currentScene = this.sceneManager.current;
     if (currentScene) {
-      currentScene.update(dt, this.input);
+      try {
+        currentScene.update(dt, this.input);
+      } catch (err) {
+        console.error('[Game.update]', err);
+      }
     }
 
     // 渲染
     this.ctx.clearRect(0, 0, this.width, this.height);
     if (currentScene) {
-      currentScene.render(this.ctx);
+      try {
+        currentScene.render(this.ctx);
+      } catch (err) {
+        console.error('[Game.render]', err);
+      }
     }
 
     // 调试信息
@@ -102,6 +112,23 @@ export class Game {
     this.ctx.font = '14px monospace';
     this.ctx.fillText(`FPS: ${this._fps}`, 10, 20);
     this.ctx.restore();
+  }
+
+  /**
+   * 窗口resize时调用——更新尺寸并通知当前场景
+   * @param {CanvasRenderingContext2D} ctx - 新的上下文（DPR已重设）
+   * @param {number} width - 新逻辑宽度
+   * @param {number} height - 新逻辑高度
+   */
+  resize(ctx, width, height) {
+    this.ctx = ctx;
+    this.width = width;
+    this.height = height;
+    // 通知当前场景重建纹理等资源
+    const currentScene = this.sceneManager.current;
+    if (currentScene && typeof currentScene.onResize === 'function') {
+      currentScene.onResize(width, height);
+    }
   }
 
   /** 暂停 */
