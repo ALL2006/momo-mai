@@ -57,6 +57,22 @@ export const config = {
     targetFrameTime: 1000 / 60,
   },
 
+  /** 气流光点参数 */
+  qi: {
+    /** 光点移动速度（px/s） */
+    speed: 60,
+    /** 每个回路产生的光点数 */
+    count: 3,
+    /** 光点半径（px） */
+    radius: 2.5,
+    /** 拖尾历史点数 */
+    trailLength: 4,
+    /** 发光模糊半径（shadowBlur） */
+    glowBlur: 6,
+    /** 光点发光颜色（RGBA） */
+    glowColor: 'rgba(255,215,0,0.7)',
+  },
+
   /** 调试模式 */
   debug: {
     enabled: false,

@@ -3,7 +3,7 @@
  * @description 主画布场景——宣纸纹理背景 + 墨迹渲染引擎 + 回路检测
  *              核心体验：手指在宣纸上画墨迹，端点自动连接，闭合回路触发光晕特效
  * @exports PlayScene
- * @dependencies Scene, config, constants, eventBus, StrokeManager, ConnectionDetector, LoopDetector
+ * @dependencies Scene, config, constants, eventBus, StrokeManager, ConnectionDetector, LoopDetector, QiFlowEngine
  * @status complete
  */
 
@@ -14,6 +14,7 @@ import { eventBus } from '../eventBus.js';
 import { StrokeManager } from '../entities/StrokeManager.js';
 import { ConnectionDetector } from '../systems/ConnectionDetector.js';
 import { LoopDetector } from '../systems/LoopDetector.js';
+import { QiFlowEngine } from '../effects/QiFlowEngine.js';
 
 /** 回路光晕持续时间（秒） */
 const GLOW_DURATION = 0.8;
@@ -32,6 +33,8 @@ export class PlayScene extends Scene {
     this._connDetector = new ConnectionDetector();
     /** @type {LoopDetector} 回路检测器 */
     this._loopDetector = new LoopDetector();
+    /** @type {QiFlowEngine} 气流引擎——光点沿回路流动 */
+    this._qiFlow = new QiFlowEngine();
 
     /** @type {Object|null} 当前正在画的笔画 */
     this._currentStroke = null;
@@ -52,12 +55,14 @@ export class PlayScene extends Scene {
      */
     this._nodePositions = new Map();
 
-    // 监听回路检测事件——添加光晕特效
+    // 监听回路检测事件——添加光晕特效 + 气流光点
     this._unsubLoop = eventBus.on(EVENTS.LOOP_DETECTED, (data) => {
       this._glows.push({
         nodes: data.nodes,
         startTime: this._time,
       });
+      // 为回路创建气流光点
+      this._qiFlow.addLoop(data);
     });
 
     // 生成宣纸纹理（离屏Canvas，一次性生成）
@@ -125,10 +130,13 @@ export class PlayScene extends Scene {
     this._glows = this._glows.filter(
       g => (this._time - g.startTime) < GLOW_DURATION
     );
+
+    // 更新气流光点
+    this._qiFlow.update(dt);
   }
 
   /**
-   * 渲染——宣纸背景 → 已有笔画 → 连接线 → 回路光晕 → 当前笔画
+   * 渲染——宣纸背景 → 已有笔画 → 连接线 → 气流光点 → 回路光晕 → 当前笔画
    * @param {CanvasRenderingContext2D} ctx
    */
   render(ctx) {
@@ -146,10 +154,13 @@ export class PlayScene extends Scene {
     // 3. 连接虚线（跨笔画的自动连接）
     this._renderConnections(ctx);
 
-    // 4. 回路光晕特效
+    // 4. 气流光点（在连接线和光晕之间）
+    this._qiFlow.render(ctx);
+
+    // 5. 回路光晕特效
     this._renderGlows(ctx);
 
-    // 5. 当前正在画的笔画（实时反馈，最顶层）
+    // 6. 当前正在画的笔画（实时反馈，最顶层）
     if (this._currentStroke) {
       this._renderStroke(ctx, this._currentStroke);
     }
@@ -391,6 +402,7 @@ export class PlayScene extends Scene {
     this._strokeMgr.clear();
     this._connDetector.clear();
     this._loopDetector.clear();
+    this._qiFlow.clear();
     this._glows = [];
     this._nodePositions.clear();
     this._currentStroke = null;
