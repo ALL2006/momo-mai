@@ -21,6 +21,7 @@ import { config } from '../config.js';
 import { SPIRIT_CONFIG, SPIRIT_ORDER, SPIRIT_TYPES } from '../constants.js';
 import { InkScroll } from '../effects/InkScroll.js';
 import { SaveManager } from '../systems/SaveManager.js';
+import { loadBgImage, drawBgImage } from '../utils/bgImage.js';
 
 /** 淡入动画速度（透明度/秒） */
 const FADE_SPEED = 1.8;
@@ -137,6 +138,16 @@ export class EndScene extends Scene {
 
     // 生成暗色宣纸纹理（离屏Canvas，一次性生成）
     this._generateDarkPaper();
+
+    // ─── 美化背景图片 ───
+    this._bgEnd = loadBgImage('./assets/images/bg-end-dark.jpg');
+    this._badgeS = loadBgImage('./assets/images/badge-rating-s.jpg');
+    this._badgeA = loadBgImage('./assets/images/badge-rating-a.jpg');
+    this._badgeB = loadBgImage('./assets/images/badge-rating-b.jpg');
+    this._badgeC = loadBgImage('./assets/images/badge-rating-c.jpg');
+    this._fxRealm = loadBgImage('./assets/images/fx-realm-glow.jpg');
+    this._bgSpiritScroll = loadBgImage('./assets/images/bg-spirit-scroll.jpg');
+    this._bgStats = loadBgImage('./assets/images/bg-stats-card.jpg');
   }
 
   /**
@@ -246,6 +257,9 @@ export class EndScene extends Scene {
     ctx.fillStyle = cfg.bgColor;
     ctx.fillRect(0, 0, width, height);
 
+    // 1.5 美化背景图（夜间水墨山水，叠加在纯色底之上）
+    drawBgImage(ctx, this._bgEnd, 0, 0, width, height, 0.6);
+
     // 2. 暗色宣纸纹理
     if (this._paperCanvas) {
       ctx.drawImage(this._paperCanvas, 0, 0);
@@ -326,8 +340,16 @@ export class EndScene extends Scene {
       ctx.fill();
     }
 
-    // 晕开效果（渐变圆形）
+    // 晕开效果（渐变圆形 + 评级徽章背景图）
     if (this._ratingSpreadR > 0) {
+      // 评级徽章背景图（印章风格）
+      const badgeMap = { S: this._badgeS, A: this._badgeA, B: this._badgeB, C: this._badgeC, D: this._badgeC };
+      const badgeImg = badgeMap[this._rating.grade];
+      const badgeSize = Math.min(this._ratingSpreadR * 1.6, 80);
+      if (badgeSize > 20) {
+        drawBgImage(ctx, badgeImg, cx - badgeSize / 2, cy - badgeSize / 2, badgeSize, badgeSize, 0.85);
+      }
+
       const r = this._ratingSpreadR;
       const gradient = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
       gradient.addColorStop(0, this._rating.color);
@@ -697,6 +719,10 @@ export class EndScene extends Scene {
 
     // 金色发光背景
     const cy = height * 0.66;
+
+    // 美化：金色水墨旋涡特效图
+    drawBgImage(ctx, this._fxRealm, width / 2 - 80, cy - 50, 160, 100, alpha * 0.7);
+
     const glow = ctx.createRadialGradient(width / 2, cy, 0, width / 2, cy, 80);
     glow.addColorStop(0, 'rgba(196,149,58,0.12)');
     glow.addColorStop(1, 'rgba(196,149,58,0)');

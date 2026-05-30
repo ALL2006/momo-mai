@@ -9,6 +9,7 @@
 
 import { config } from '../config.js';
 import { SPIRIT_TYPES, SPIRIT_CONFIG, INK_TYPES } from '../constants.js';
+import { loadBgImage, drawBgImage } from '../utils/bgImage.js';
 
 /**
  * 挑战目标定义——从简单到困难串联
@@ -87,6 +88,10 @@ export class ChallengeManager {
     this._currentStoryTitle = '';
     /** 是否全部完成 */
     this._allComplete = false;
+
+    // ─── 美化背景图片 ───
+    this._bgStoryCard = loadBgImage('./assets/images/bg-story-card.jpg');
+    this._bgChallengeBar = loadBgImage('./assets/images/bg-challenge-bar.jpg');
   }
 
   /**
@@ -266,6 +271,9 @@ export class ChallengeManager {
     const panelH = cfg.panelHeight;
     ctx.fillRect(0, offsetY, width, panelH);
 
+    // 美化：任务卷轴条背景
+    drawBgImage(ctx, this._bgChallengeBar, 0, offsetY, width, panelH, 0.5);
+
     if (this._allComplete) {
       // 全部完成
       ctx.fillStyle = '#FFD700';
@@ -339,6 +347,20 @@ export class ChallengeManager {
     ctx.arcTo(cardX, cardY, cardX + 12, cardY, 12);
     ctx.closePath();
     ctx.fill();
+
+    // 美化：古卷书法纸卡片背景
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(cardX + 12, cardY);
+    ctx.lineTo(cardX + cardW - 12, cardY);
+    ctx.arcTo(cardX + cardW, cardY, cardX + cardW, cardY + 12, 12);
+    ctx.arcTo(cardX + cardW, cardY + cardH, cardX + cardW - 12, cardY + cardH, 12);
+    ctx.lineTo(cardX + 12, cardY + cardH);
+    ctx.arcTo(cardX, cardY + cardH, cardX, cardY + cardH - 12, 12);
+    ctx.arcTo(cardX, cardY, cardX + 12, cardY, 12);
+    ctx.clip();
+    drawBgImage(ctx, this._bgStoryCard, cardX, cardY, cardW, cardH, 0.6);
+    ctx.restore();
 
     // 装饰线
     ctx.strokeStyle = 'rgba(196,149,58,0.4)';

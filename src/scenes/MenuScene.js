@@ -18,6 +18,7 @@ import { INK_CONFIG, INK_TYPES } from '../constants.js';
 import { store } from '../store.js';
 import { SaveManager } from '../systems/SaveManager.js';
 import { InkScroll } from '../effects/InkScroll.js';
+import { loadBgImage, drawBgImage } from '../utils/bgImage.js';
 
 /** 开场序列时间线（秒） */
 const INTRO = {
@@ -103,6 +104,11 @@ export class MenuScene extends Scene {
 
     // ─── 宣纸纹理 ───
     this._generatePaperTexture();
+
+    // ─── 美化背景图片 ───
+    this._bgMenuPaper = loadBgImage('./assets/images/bg-menu-paper.jpg');
+    this._bgModeCard = loadBgImage('./assets/images/bg-mode-card.jpg');
+    this._bgArchive = loadBgImage('./assets/images/bg-archive.jpg');
 
     // ─── 模式选择状态 ───
     /** 是否显示模式选择面板 */
@@ -347,6 +353,9 @@ export class MenuScene extends Scene {
       ctx.fillRect(0, 0, width, height);
     }
 
+    // 1.5 美化：带墨迹的宣纸背景叠加
+    drawBgImage(ctx, this._bgMenuPaper, 0, 0, width, height, 0.25);
+
     // 2. 流动墨纹（背景层）
     this._renderFlowInk(ctx);
 
@@ -577,6 +586,16 @@ export class MenuScene extends Scene {
       this._roundedRect(ctx, cardX, cardY, cardW, cardH, CARD_LAYOUT.radius);
       ctx.fill();
 
+      // 美化：水墨竹兰纹卡片背景
+      if (!isSelected) {
+        ctx.save();
+        ctx.beginPath();
+        this._roundedRect(ctx, cardX, cardY, cardW, cardH, CARD_LAYOUT.radius);
+        ctx.clip();
+        drawBgImage(ctx, this._bgModeCard, cardX, cardY, cardW, cardH, 0.3);
+        ctx.restore();
+      }
+
       // 卡片边框
       ctx.strokeStyle = isSelected ? CARD_LAYOUT.activeBorderColor : CARD_LAYOUT.borderColor;
       ctx.lineWidth = isSelected ? 2 : 1;
@@ -718,6 +737,9 @@ export class MenuScene extends Scene {
     // 半透明遮罩
     ctx.fillStyle = 'rgba(245,240,232,0.85)';
     ctx.fillRect(0, 0, width, height);
+
+    // 美化：古籍书页背景
+    drawBgImage(ctx, this._bgArchive, 0, 0, width, height, 0.4);
 
     // 面板标题
     ctx.fillStyle = 'rgba(26,26,26,0.85)';

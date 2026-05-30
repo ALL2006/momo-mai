@@ -14,6 +14,7 @@ import { config } from '../config.js';
 import { INK_TYPES, INK_CONFIG, INK_UNLOCK_ORDER, EVENTS } from '../constants.js';
 import { eventBus } from '../eventBus.js';
 import { store } from '../store.js';
+import { loadBgImage, drawBgImage } from '../utils/bgImage.js';
 
 export class InkBar {
   /**
@@ -65,6 +66,9 @@ export class InkBar {
     this._nameAnim = 0;
 
     this._layoutButtons();
+
+    // ─── 美化背景图片 ───
+    this._bgInkbar = loadBgImage('./assets/images/bg-inkbar.jpg');
   }
 
   /**
@@ -245,6 +249,9 @@ export class InkBar {
     // 1. 半透明背景条
     ctx.fillStyle = barCfg.bgColor;
     ctx.fillRect(0, barTop, this._w, barH);
+
+    // 美化：砚台纹理背景
+    drawBgImage(ctx, this._bgInkbar, 0, barTop, this._w, barH, 0.4);
 
     // 2. 选中按钮的脉冲发光光晕（在按钮下方）
     const selectedBtn = this._buttons.find(b => b.type === this._currentInk);

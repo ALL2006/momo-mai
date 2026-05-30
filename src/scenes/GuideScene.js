@@ -14,6 +14,7 @@ import { Scene } from '../core/Scene.js';
 import { store } from '../store.js';
 import { config } from '../config.js';
 import { INK_CONFIG, INK_TYPES, SPIRIT_TYPES, SPIRIT_CONFIG, SPIRIT_ORDER } from '../constants.js';
+import { loadBgImage, drawBgImage } from '../utils/bgImage.js';
 
 /** 淡入动画速度（透明度/秒） */
 const FADE_SPEED = 3.0;
@@ -57,6 +58,10 @@ export class GuideScene extends Scene {
      */
     this._images = new Map();
     this._preloadImages();
+
+    // ─── 美化背景图片 ───
+    this._bgGuidePanel = loadBgImage('./assets/images/bg-guide-panel.jpg');
+    this._bgDarkOverlay = loadBgImage('./assets/images/bg-dark-overlay.jpg');
   }
 
   /**
@@ -110,6 +115,9 @@ export class GuideScene extends Scene {
     ctx.fillStyle = `rgba(0,0,0,${0.6 * this._alpha})`;
     ctx.fillRect(0, 0, width, height);
 
+    // 1.5 美化：水墨晕染遮罩叠加
+    drawBgImage(ctx, this._bgDarkOverlay, 0, 0, width, height, this._alpha * 0.3);
+
     // 2. 面板卡片（高度从0.72→0.82，容纳15行墨灵）
     const panelW = width * 0.85;
     const panelH = height * 0.82;
@@ -123,6 +131,13 @@ export class GuideScene extends Scene {
     ctx.fillStyle = cfg.panelBg;
     this._roundRect(ctx, panelX, panelY, panelW, panelH, cfg.panelRadius);
     ctx.fill();
+
+    // 美化：暗色丝绸锦缎面板背景
+    ctx.save();
+    this._roundRect(ctx, panelX, panelY, panelW, panelH, cfg.panelRadius);
+    ctx.clip();
+    drawBgImage(ctx, this._bgGuidePanel, panelX, panelY, panelW, panelH, 0.5);
+    ctx.restore();
 
     // 面板边框
     ctx.strokeStyle = cfg.panelBorder;
