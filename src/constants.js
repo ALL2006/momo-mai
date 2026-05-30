@@ -29,6 +29,9 @@ export const EVENTS = {
   LOOP_DETECTED: 'loop:detected',
   SPIRIT_BORN: 'spirit:born',
 
+  /** 墨色切换 */
+  INK_CHANGED: 'ink:changed',
+
   /** 输入 */
   INPUT_TAP: 'input:tap',
   INPUT_SWIPE: 'input:swipe',

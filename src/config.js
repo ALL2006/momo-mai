@@ -39,6 +39,34 @@ export const config = {
     minSampleDist: 2,
   },
 
+  /** 不同墨色的呼吸差异化参数 */
+  inkVariants: {
+    /** 玄墨（黑）— 默认，平稳 */
+    xuan: { breathAmp: 0.6, breathFreq: 2.5 },
+    /** 朱墨（红）— 更剧烈的脉动 */
+    zhu:  { breathAmp: 1.2, breathFreq: 4.0 },
+    /** 青墨（蓝绿）— 缓慢柔和 */
+    qing: { breathAmp: 0.3, breathFreq: 1.5 },
+    /** 金墨（金）— 华丽闪光 */
+    jin:  { breathAmp: 0.8, breathFreq: 3.0 },
+  },
+
+  /** 底部墨色栏参数 */
+  inkBar: {
+    /** 墨栏高度（px） */
+    height: 56,
+    /** 墨色按钮半径（px） */
+    buttonSize: 18,
+    /** 按钮水平间距（px） */
+    spacing: 20,
+    /** 墨栏背景色 */
+    bgColor: 'rgba(30,30,30,0.3)',
+    /** 选中时发光半径 */
+    activeGlow: 8,
+    /** 锁定状态透明度 */
+    lockAlpha: 0.4,
+  },
+
   /** 宣纸纹理参数 */
   paper: {
     /** 底色 */

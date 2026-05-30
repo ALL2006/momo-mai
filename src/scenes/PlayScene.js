@@ -1,9 +1,9 @@
 /**
  * @module PlayScene
- * @description 主画布场景——宣纸纹理背景 + 墨迹渲染引擎 + 回路检测
+ * @description 主画布场景——宣纸纹理背景 + 墨迹渲染引擎 + 回路检测 + 四种墨切换
  *              核心体验：手指在宣纸上画墨迹，端点自动连接，闭合回路触发光晕特效
  * @exports PlayScene
- * @dependencies Scene, config, constants, eventBus, StrokeManager, ConnectionDetector, LoopDetector, QiFlowEngine
+ * @dependencies Scene, config, constants, eventBus, StrokeManager, ConnectionDetector, LoopDetector, QiFlowEngine, InkBar
  * @status complete
  */
 
@@ -15,6 +15,7 @@ import { StrokeManager } from '../entities/StrokeManager.js';
 import { ConnectionDetector } from '../systems/ConnectionDetector.js';
 import { LoopDetector } from '../systems/LoopDetector.js';
 import { QiFlowEngine } from '../effects/QiFlowEngine.js';
+import { InkBar } from '../ui/InkBar.js';
 
 /** 回路光晕持续时间（秒） */
 const GLOW_DURATION = 0.8;
@@ -35,6 +36,9 @@ export class PlayScene extends Scene {
     this._loopDetector = new LoopDetector();
     /** @type {QiFlowEngine} 气流引擎——光点沿回路流动 */
     this._qiFlow = new QiFlowEngine();
+
+    /** @type {InkBar} 底部墨色选择栏 */
+    this._inkBar = new InkBar(this.width, this.height);
 
     /** @type {Object|null} 当前正在画的笔画 */
     this._currentStroke = null;
@@ -77,8 +81,16 @@ export class PlayScene extends Scene {
   update(dt, input) {
     this._time += dt;
 
-    // 开始新笔画
-    if (input.justPressed) {
+    // ① 先处理墨色栏输入（它自己检测点击并切换墨色）
+    this._inkBar.update(dt, input);
+    // 同步当前墨色（可能被InkBar切换了）
+    this._inkType = this._inkBar.getCurrentInk();
+
+    // ② 判断输入是否在墨栏区域——是则不开始笔画
+    const inBar = this._inkBar.containsPoint(input.x, input.y);
+
+    // 开始新笔画（墨栏区域不触发）
+    if (input.justPressed && !inBar) {
       this._currentStroke = {
         points: [{ x: input.x, y: input.y, time: this._time }],
         inkType: this._inkType,
@@ -136,7 +148,7 @@ export class PlayScene extends Scene {
   }
 
   /**
-   * 渲染——宣纸背景 → 已有笔画 → 连接线 → 气流光点 → 回路光晕 → 当前笔画
+   * 渲染——宣纸背景 → 已有笔画 → 连接线 → 气流光点 → 回路光晕 → 当前笔画 → 墨色栏
    * @param {CanvasRenderingContext2D} ctx
    */
   render(ctx) {
@@ -160,10 +172,13 @@ export class PlayScene extends Scene {
     // 5. 回路光晕特效
     this._renderGlows(ctx);
 
-    // 6. 当前正在画的笔画（实时反馈，最顶层）
+    // 6. 当前正在画的笔画（实时反馈）
     if (this._currentStroke) {
       this._renderStroke(ctx, this._currentStroke);
     }
+
+    // 7. 底部墨色选择栏（最顶层，覆盖画布）
+    this._inkBar.render(ctx);
   }
 
   /**
@@ -243,17 +258,22 @@ export class PlayScene extends Scene {
     if (points.length < 2) return;
 
     const widths = this._calcWidths(points);
-    const inkConf = INK_CONFIG[stroke.inkType] || INK_CONFIG[INK_TYPES.XUAN];
+    const inkType = stroke.inkType || INK_TYPES.XUAN;
+    const inkConf = INK_CONFIG[inkType];
+    // 不同墨色的呼吸差异化参数
+    const variant = config.inkVariants[inkType] || config.inkVariants[INK_TYPES.XUAN];
+    const breathAmp = variant.breathAmp;
+    const breathFreq = variant.breathFreq;
 
     ctx.fillStyle = inkConf.color;
 
     // ① 每个点画圆，保证连接处平滑无断裂
     for (let i = 0; i < points.length; i++) {
       const p = points[i];
-      // 边缘呼吸波动：用sin函数让墨迹边缘微微颤动
+      // 边缘呼吸波动：用sin函数让墨迹边缘微微颤动（参数随墨色变化）
       const breath = Math.sin(
-        this._time * config.ink.breathFreq + i * 0.3
-      ) * config.ink.breathAmp;
+        this._time * breathFreq + i * 0.3
+      ) * breathAmp;
       const r = Math.max(0.5, (widths[i] + breath) / 2);
 
       ctx.beginPath();
@@ -268,11 +288,11 @@ export class PlayScene extends Scene {
 
       // 每段的宽度也加上呼吸波动
       const breath0 = Math.sin(
-        this._time * config.ink.breathFreq + (i - 1) * 0.3
-      ) * config.ink.breathAmp;
+        this._time * breathFreq + (i - 1) * 0.3
+      ) * breathAmp;
       const breath1 = Math.sin(
-        this._time * config.ink.breathFreq + i * 0.3
-      ) * config.ink.breathAmp;
+        this._time * breathFreq + i * 0.3
+      ) * breathAmp;
 
       const r0 = Math.max(0.5, (widths[i - 1] + breath0) / 2);
       const r1 = Math.max(0.5, (widths[i] + breath1) / 2);
@@ -382,6 +402,7 @@ export class PlayScene extends Scene {
    */
   onResize(width, height) {
     this._generatePaperTexture();
+    this._inkBar.onResize(width, height);
   }
 
   pause() {
@@ -403,6 +424,7 @@ export class PlayScene extends Scene {
     this._connDetector.clear();
     this._loopDetector.clear();
     this._qiFlow.clear();
+    this._inkBar = null;
     this._glows = [];
     this._nodePositions.clear();
     this._currentStroke = null;
