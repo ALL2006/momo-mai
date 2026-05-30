@@ -70,9 +70,12 @@ class QiParticle {
     this._progress = startProgress % 1;
     if (this._progress < 0) this._progress += 1;
 
-    // 拖尾：存储最近N个历史位置
+    // 拖尾：环形缓冲（预分配对象，避免每帧GC）
     /** @type {Array<{x:number, y:number}>} */
-    this._trail = [];
+    this._trailBuf = new Array(trailLength);
+    for (let i = 0; i < trailLength; i++) this._trailBuf[i] = { x: 0, y: 0 };
+    this._trailWrite = 0;  // 下一个写入位置
+    this._trailCount = 0;  // 当前有效条目数
 
     // 心跳脉冲相位偏移（每个墨滴不同步，增加自然感）
     this._pulsePhase = startProgress * Math.PI * 2;
@@ -114,12 +117,12 @@ class QiParticle {
    * @param {number} dt - 帧间隔（秒）
    */
   update(dt) {
-    // 记录当前位置到拖尾
+    // 记录当前位置到拖尾（环形缓冲写入，无GC）
     const pos = this._getPosition(this._progress);
-    this._trail.push({ x: pos.x, y: pos.y });
-    if (this._trail.length > this._trailLength) {
-      this._trail.shift();
-    }
+    this._trailBuf[this._trailWrite].x = pos.x;
+    this._trailBuf[this._trailWrite].y = pos.y;
+    this._trailWrite = (this._trailWrite + 1) % this._trailLength;
+    if (this._trailCount < this._trailLength) this._trailCount++;
 
     // 按速度推进进度
     const advance = (this._speed * dt) / this._totalLength;
@@ -142,9 +145,12 @@ class QiParticle {
     const pos = this._getPosition(this._progress);
 
     // ① 绘制拖尾——渐淡墨迹（模拟墨在宣纸上消散）
-    for (let i = 0; i < this._trail.length; i++) {
-      const t = this._trail[i];
-      const fadeRatio = (i + 1) / this._trail.length; // 0→1，越新越浓
+    const count = this._trailCount;
+    const startIdx = (this._trailWrite - count + this._trailLength * 2) % this._trailLength;
+    for (let i = 0; i < count; i++) {
+      const idx = (startIdx + i) % this._trailLength;
+      const t = this._trailBuf[idx];
+      const fadeRatio = (i + 1) / count; // 0→1，越新越浓
       const alpha = 0.08 + 0.25 * fadeRatio;
       ctx.save();
       ctx.globalAlpha = alpha;

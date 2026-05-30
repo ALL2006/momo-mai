@@ -183,8 +183,8 @@ export class EndScene extends Scene {
       if (this._btnArea && this._hitTest(this.input.x, this.input.y, this._btnArea)) {
         this._transitioning = true;
         store.resetRun();
-        import('./PlayScene.js').then(({ PlayScene }) => {
-          this.game.sceneManager.change(PlayScene);
+        import('./MenuScene.js').then(({ MenuScene }) => {
+          this.game.sceneManager.change(MenuScene);
         });
       }
     }
@@ -331,7 +331,10 @@ export class EndScene extends Scene {
       const r = this._ratingSpreadR;
       const gradient = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
       gradient.addColorStop(0, this._rating.color);
-      gradient.addColorStop(0.7, this._rating.color.replace(')', ',0.3)').replace('rgb', 'rgba'));
+      // 安全生成半透明色：兼容 hex 和 rgb/rgba 格式
+      const c = this._rating.color;
+      const midColor = c.startsWith('#') ? c + '4D' : c.replace(')', ',0.3)').replace('rgb(', 'rgba(');
+      gradient.addColorStop(0.7, midColor);
       gradient.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = gradient;
       ctx.beginPath();

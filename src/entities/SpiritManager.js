@@ -127,6 +127,12 @@ export class SpiritManager {
     /** 上次融合时间（防止短时间内连续融合） */
     this._lastFusionTime = 0;
 
+    /**
+     * 本局已发现的墨灵类型集合（只增不减，融合消耗不影响）
+     * @type {Set<string>}
+     */
+    this._sessionDiscoveredTypes = new Set();
+
     /** 预加载墨灵图片 */
     this._preloadImages();
 
@@ -286,6 +292,9 @@ export class SpiritManager {
     const now = performance.now() / 1000;
     const spirit = new Spirit(cx, cy, spiritType, now, bornFromX, bornFromY);
     this._spirits.push(spirit);
+
+    // 记录到本局已发现集合（只增不减，融合消耗不会丢失记录）
+    this._sessionDiscoveredTypes.add(spiritType);
 
     // 累计墨灵数（跨局持久化，用于解锁判定）
     store.addTotalSpiritCount(1);
@@ -571,8 +580,8 @@ export class SpiritManager {
         const b = spirits[j];
         // born阶段不参与融合
         if (a.phase === 'born' || b.phase === 'born') continue;
-        // ★★★★不参与融合（已是最顶级）
-        if (a.spiritConf.rarity >= 4 && b.spiritConf.rarity >= 4) continue;
+        // ★★★★不参与融合（已是最顶级，任一方是★★★★都跳过）
+        if (a.spiritConf.rarity >= 4 || b.spiritConf.rarity >= 4) continue;
 
         // 跨墨色融合检查：默认只允许同墨色融合，紫墨可跨墨色
         const canFusion = this._canFusion(a, b);
@@ -1427,11 +1436,7 @@ export class SpiritManager {
    * @returns {string[]} 已发现的墨灵类型枚举值
    */
   getDiscoveredTypes() {
-    const types = new Set();
-    for (const s of this._spirits) {
-      types.add(s.spiritType);
-    }
-    return [...types];
+    return [...this._sessionDiscoveredTypes];
   }
 
   // ──────────────────────────────────────────

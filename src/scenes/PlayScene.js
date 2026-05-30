@@ -618,7 +618,7 @@ export class PlayScene extends Scene {
   // ──────────────────────────────────────────
 
   _renderScoreHUD(ctx, revealAlpha) {
-    const score = store.get('score');
+    const score = store.get('score') || 0;
     if (score <= 0) return;
 
     ctx.save();
@@ -913,7 +913,11 @@ export class PlayScene extends Scene {
 
   _calcWidths(points) {
     const { minWidth, maxWidth, speedThreshold, widthSmooth } = config.ink;
-    const widths = new Array(points.length);
+    // 复用缓存数组，只在长度变化时重新分配
+    if (!this._widthsBuf || this._widthsBuf.length < points.length) {
+      this._widthsBuf = new Array(points.length);
+    }
+    const widths = this._widthsBuf;
     widths[0] = (minWidth + maxWidth) * 0.5;
 
     for (let i = 1; i < points.length; i++) {

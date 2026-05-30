@@ -61,8 +61,8 @@ export class Game {
 
     // 计算帧间隔（秒）
     const rawDt = (now - this._lastTime) / 1000;
-    // 防止切后台回来dt过大（最大0.1秒）
-    const dt = Math.min(rawDt, 0.1);
+    // 防止切后台回来dt过大（最大0.1秒），防止负值
+    const dt = Math.max(0, Math.min(rawDt, 0.1));
     this._lastTime = now;
 
     // FPS统计

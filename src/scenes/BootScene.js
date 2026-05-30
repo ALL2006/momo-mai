@@ -19,7 +19,7 @@ export class BootScene extends Scene {
     this._transitioning = false;
 
     // 无外部资源需要加载，300ms后标记就绪
-    setTimeout(() => { this._ready = true; }, 300);
+    this._readyTimer = setTimeout(() => { this._ready = true; }, 300);
   }
 
   update(dt) {
@@ -69,5 +69,6 @@ export class BootScene extends Scene {
 
   exit() {
     super.exit();
+    if (this._readyTimer) { clearTimeout(this._readyTimer); this._readyTimer = null; }
   }
 }
