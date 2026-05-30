@@ -33,6 +33,8 @@ import { FinishButton } from '../ui/FinishButton.js';
 import { ParticleBurst } from '../effects/ParticleBurst.js';
 import { AudioManager } from '../core/AudioManager.js';
 import { FloatText } from '../effects/FloatText.js';
+import { InkMeter } from '../ui/InkMeter.js';
+import { dist } from '../utils/math.js';
 
 /** 回路光晕持续时间（秒） */
 const GLOW_DURATION = 0.8;
@@ -88,6 +90,9 @@ export class PlayScene extends Scene {
     /** @type {FinishButton} 左上角完成按钮（画了至少1笔后显示） */
     this._finishBtn = new FinishButton(this.width, this.height);
 
+    /** @type {InkMeter} 墨量HUD——顶部墨量条，显示剩余墨量 */
+    this._inkMeter = new InkMeter(this.width, this.height);
+
     // 墨灵>=3时解锁金墨
     this._spiritMgr.setUnlockJinCallback(() => {
       if (this._inkBar) this._inkBar.unlockJin();
@@ -134,7 +139,7 @@ export class PlayScene extends Scene {
     /** 是否需要全量重建缓存（渐隐导致alpha变化时需要） */
     this._forceFullCacheRebuild = false;
 
-    // 监听回路检测事件——添加光晕特效 + 气流光点 + 墨灵诞生 + 粒子爆发 + 音效 + 统计
+    // 监听回路检测事件——添加光晕特效 + 气流光点 + 墨灵诞生 + 粒子爆发 + 音效 + 统计 + 墨量回收
     this._unsubLoop = eventBus.on(EVENTS.LOOP_DETECTED, (data) => {
       // 统计：回路+1
       this._loopCount++;
@@ -155,8 +160,18 @@ export class PlayScene extends Scene {
       const points = config.scoring.basePoints * multiplier;
       store.addScore(points);
 
-      // 计算回路中心坐标（用于粒子爆发）
+      // 计算回路周长（用于墨量回收）
       const nodes = data.loop.nodes;
+      let perimeter = 0;
+      for (let i = 0; i < nodes.length; i++) {
+        const curr = nodes[i];
+        const next = nodes[(i + 1) % nodes.length];
+        perimeter += dist(curr.x, curr.y, next.x, next.y);
+      }
+      // 回路闭合回收墨量
+      this._inkMeter.recover(perimeter);
+
+      // 计算回路中心坐标（用于粒子爆发）
       let cx = 0;
       let cy = 0;
       for (const n of nodes) {
@@ -200,7 +215,7 @@ export class PlayScene extends Scene {
       });
     });
 
-    // 监听墨灵融合事件——加分+粒子特效+飘字
+    // 监听墨灵融合事件——加分+粒子特效+飘字+墨量回收
     this._unsubFusion = eventBus.on(EVENTS.SPIRIT_FUSION, (data) => {
       const fusionPoints = config.scoring.fusionBonus;
       store.addScore(fusionPoints);
@@ -210,6 +225,8 @@ export class PlayScene extends Scene {
       // 融合粒子爆发
       const inkConf = INK_CONFIG[data.inkType] || INK_CONFIG[INK_TYPES.XUAN];
       this._particleBurst.trigger(data.x, data.y, inkConf.color);
+      // 融合回收墨量
+      this._inkMeter.recoverFusion();
     });
 
     // 生成宣纸纹理（离屏Canvas，一次性生成）
@@ -245,6 +262,9 @@ export class PlayScene extends Scene {
     // ─── ① 墨色栏（最高优先级，底部UI） ───
     this._inkBar.update(dt, input);
     this._inkType = this._inkBar.getCurrentInk();
+
+    // ─── ①½ 更新墨量计的墨色类型 ───
+    this._inkMeter.setInkType(this._inkType);
 
     // 判断输入是否在墨栏区域
     const inBar = this._inkBar.containsPoint(input.x, input.y);
@@ -282,6 +302,8 @@ export class PlayScene extends Scene {
         // 标记输入已消费（不开始笔画）
       } else {
         // 未命中墨灵 → 开始新笔画（使用世界坐标）
+        // 墨量耗尽时不能开始新笔画
+        if (this._inkMeter.isDepleted()) return;
         const worldPt = this._camera.screenToWorld(input.x, input.y);
         this._currentStroke = {
           points: [{ x: worldPt.x, y: worldPt.y, time: this._time }],
@@ -312,6 +334,18 @@ export class PlayScene extends Scene {
     // ─── ⑥ 结束笔画 ───
     if (input.justReleased && this._currentStroke) {
       if (this._currentStroke.points.length > 1) {
+        // 计算笔画路径长度
+        let pathLen = 0;
+        const pts = this._currentStroke.points;
+        for (let i = 1; i < pts.length; i++) {
+          pathLen += dist(pts[i-1].x, pts[i-1].y, pts[i].x, pts[i].y);
+        }
+
+        // 消耗墨量
+        this._inkMeter.consume(pathLen, this._currentStroke.inkType);
+        // 首次画线时显示墨量条
+        this._inkMeter.reveal();
+
         // 1. 添加到笔画管理器
         const stroke = this._strokeMgr.addStroke(
           this._currentStroke.points,
@@ -343,6 +377,14 @@ export class PlayScene extends Scene {
       eventBus.emit(EVENTS.STROKE_END);
     }
 
+    // ─── ⑥½ 墨量耗尽自动结算 ───
+    if (this._inkMeter.isDepleted()) {
+      this._inkMeter.update(dt);
+      if (this._inkMeter.shouldAutoEnd()) {
+        this._triggerEnd();
+      }
+    }
+
     // ─── ⑦ 清理过期光晕 ───
     this._glows = this._glows.filter(
       g => (this._time - g.startTime) < GLOW_DURATION
@@ -359,6 +401,10 @@ export class PlayScene extends Scene {
     this._spiritMgr.update(dt, this._nodePositions);
     this._particleBurst.update(dt);
     this._floatText.update(dt);
+    this._inkMeter.update(dt);
+
+    // ─── ⑨ 物理碰撞：墨灵对笔画施加力 + 更新动态点 ───
+    this._updatePhysics(dt);
   }
 
   /**
@@ -390,6 +436,9 @@ export class PlayScene extends Scene {
     // 3. 连接虚线（跨笔画的自动连接）
     this._renderConnections(ctx);
 
+    // 3½. 动态笔画点（被墨灵物理推动的点，脱离缓存的实时渲染）
+    this._renderDynamicPoints(ctx);
+
     // 4. 气流光点
     this._qiFlow.render(ctx);
 
@@ -417,6 +466,8 @@ export class PlayScene extends Scene {
     this._finishBtn.render(ctx);
     this._guideBtn.render(ctx);
     this._inkBar.render(ctx);
+    // 墨量条（顶部左侧）
+    this._inkMeter.render(ctx);
     // 分数HUD（顶部居中，金色）
     this._renderScoreHUD(ctx);
   }
@@ -714,6 +765,7 @@ export class PlayScene extends Scene {
    * - 边缘叠加sin波动实现呼吸感（可关闭，用于离屏缓存）
    * - 起笔墨滴：起始点稍大墨滴 + 3个溅射小点（模拟毛笔落纸）
    * - 收笔渐隐：最后几个点透明度递减（模拟毛笔提离纸面，仅已完成笔画）
+   * - 浓淡效果：墨量低时线条变细变淡（枯笔效果）
    *
    * @param {CanvasRenderingContext2D} ctx
    * @param {Object} stroke - 笔画数据 { points, inkType }
@@ -724,10 +776,29 @@ export class PlayScene extends Scene {
     const points = stroke.points;
     if (points.length < 2) return;
 
+    // 缓存模式使用静止位置（restX/restY），实时模式使用当前位置（x/y）
+    // 这样被推动的点在缓存中仍显示原始位置
+    const useRestPos = !breathing;
+
+    // 坐标获取辅助：缓存模式用restX/restY，实时模式用x/y
+    const px = (p) => useRestPos && p.restX !== undefined ? p.restX : p.x;
+    const py = (p) => useRestPos && p.restY !== undefined ? p.restY : p.y;
+
     // 渐隐alpha：如果笔画正在淡出，整体降低透明度
     if (alpha < 1) {
       ctx.save();
       ctx.globalAlpha *= alpha;
+    }
+
+    // 浓淡效果：当前笔画（breathing=true）根据墨量调整粗细和透明度
+    // 缓存的笔画（breathing=false）不调整（保持原始渲染）
+    let inkIntensity = 1.0;
+    if (breathing && this._inkMeter) {
+      inkIntensity = this._inkMeter.getInkIntensity();
+      if (inkIntensity < 1.0) {
+        ctx.save();
+        ctx.globalAlpha *= 0.5 + inkIntensity * 0.5;
+      }
     }
 
     const widths = this._calcWidths(points);
@@ -748,24 +819,28 @@ export class PlayScene extends Scene {
       ctx.shadowBlur = 4;
     }
 
+    // 浓淡效果：墨量低时线条变细（枯笔效果）
+    const widthScale = breathing ? (0.3 + inkIntensity * 0.7) : 1.0;
+
     // ⓪ 起笔墨滴效果：起始点稍大的墨滴 + 3个溅射小点（模拟毛笔落纸的墨滴飞溅）
     {
       const fp = points[0];
-      const dropR = Math.max(1.5, widths[0] * 0.55);
+      const fpx = px(fp), fpy = py(fp);
+      const dropR = Math.max(1.5, widths[0] * 0.55 * widthScale);
       // 墨滴主体（比普通笔画点稍大的圆）
       ctx.beginPath();
-      ctx.arc(fp.x, fp.y, dropR, 0, Math.PI * 2);
+      ctx.arc(fpx, fpy, dropR, 0, Math.PI * 2);
       ctx.fill();
       // 3个溅射小点（使用首点坐标做确定性角度偏移，缓存重建时保持一致）
-      const baseAngle = ((fp.x * 73 + fp.y * 137) % 628) / 100;
+      const baseAngle = ((fpx * 73 + fpy * 137) % 628) / 100;
       const splatDist = dropR * 2.8;
       const splatR = Math.max(0.5, dropR * 0.2);
       for (let j = 0; j < 3; j++) {
         const angle = baseAngle + (Math.PI * 2 / 3) * j;
         ctx.beginPath();
         ctx.arc(
-          fp.x + Math.cos(angle) * splatDist,
-          fp.y + Math.sin(angle) * splatDist,
+          fpx + Math.cos(angle) * splatDist,
+          fpy + Math.sin(angle) * splatDist,
           splatR, 0, Math.PI * 2
         );
         ctx.fill();
@@ -779,7 +854,7 @@ export class PlayScene extends Scene {
       const breath = breathing
         ? Math.sin(this._time * variant.breathFreq + i * 0.3) * variant.breathAmp
         : 0;
-      const r = Math.max(0.5, (widths[i] + breath) / 2);
+      const r = Math.max(0.5, (widths[i] + breath) / 2 * widthScale);
 
       // 收笔渐隐：最后 fadeLen 个点透明度二次衰减
       const needsFade = fadeLen > 0 && i >= fadeStart;
@@ -791,7 +866,7 @@ export class PlayScene extends Scene {
       }
 
       ctx.beginPath();
-      ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+      ctx.arc(px(p), py(p), r, 0, Math.PI * 2);
       ctx.fill();
 
       if (needsFade) {
@@ -803,6 +878,8 @@ export class PlayScene extends Scene {
     for (let i = 1; i < points.length; i++) {
       const p0 = points[i - 1];
       const p1 = points[i];
+      const p0x = px(p0), p0y = py(p0);
+      const p1x = px(p1), p1y = py(p1);
 
       // 每段的宽度也加上呼吸波动（缓存模式下跳过）
       const breath0 = breathing
@@ -812,8 +889,8 @@ export class PlayScene extends Scene {
         ? Math.sin(this._time * variant.breathFreq + i * 0.3) * variant.breathAmp
         : 0;
 
-      const r0 = Math.max(0.5, (widths[i - 1] + breath0) / 2);
-      const r1 = Math.max(0.5, (widths[i] + breath1) / 2);
+      const r0 = Math.max(0.5, (widths[i - 1] + breath0) / 2 * widthScale);
+      const r1 = Math.max(0.5, (widths[i] + breath1) / 2 * widthScale);
 
       // 收笔渐隐：取两端点中较低的透明度
       const needsFade = fadeLen > 0 && i >= fadeStart;
@@ -827,15 +904,15 @@ export class PlayScene extends Scene {
       }
 
       // 计算垂直于线段方向的偏移
-      const angle = Math.atan2(p1.y - p0.y, p1.x - p0.x);
+      const angle = Math.atan2(p1y - p0y, p1x - p0x);
       const perpX = Math.cos(angle + Math.PI / 2);
       const perpY = Math.sin(angle + Math.PI / 2);
 
       ctx.beginPath();
-      ctx.moveTo(p0.x + perpX * r0, p0.y + perpY * r0);
-      ctx.lineTo(p1.x + perpX * r1, p1.y + perpY * r1);
-      ctx.lineTo(p1.x - perpX * r1, p1.y - perpY * r1);
-      ctx.lineTo(p0.x - perpX * r0, p0.y - perpY * r0);
+      ctx.moveTo(p0x + perpX * r0, p0y + perpY * r0);
+      ctx.lineTo(p1x + perpX * r1, p1y + perpY * r1);
+      ctx.lineTo(p1x - perpX * r1, p1y - perpY * r1);
+      ctx.lineTo(p0x - perpX * r0, p0y - perpY * r0);
       ctx.closePath();
       ctx.fill();
 
@@ -846,6 +923,11 @@ export class PlayScene extends Scene {
 
     // 渐隐alpha关闭
     if (alpha < 1) {
+      ctx.restore();
+    }
+
+    // 浓淡效果关闭
+    if (breathing && this._inkMeter && inkIntensity < 1.0) {
       ctx.restore();
     }
 
@@ -874,10 +956,17 @@ export class PlayScene extends Scene {
     for (let i = 1; i < points.length; i++) {
       const p0 = points[i - 1];
       const p1 = points[i];
-      const dx = p1.x - p0.x;
-      const dy = p1.y - p0.y;
+      // 宽度基于原始位置（物理碰撞不改变笔画宽度）
+      const x0 = p0.restX !== undefined ? p0.restX : p0.x;
+      const y0 = p0.restY !== undefined ? p0.restY : p0.y;
+      const x1 = p1.restX !== undefined ? p1.restX : p1.x;
+      const y1 = p1.restY !== undefined ? p1.restY : p1.y;
+      const dx = x1 - x0;
+      const dy = y1 - y0;
       const dist = Math.sqrt(dx * dx + dy * dy);
-      const dt = p1.time - p0.time;
+      const t0 = p0.time || 0;
+      const t1 = p1.time || 0;
+      const dt = t1 - t0;
       const speed = dt > 0.001 ? dist / dt : 0;
 
       // 线性映射速度→宽度：t=0（慢）→maxWidth，t=1（快）→minWidth
@@ -889,6 +978,63 @@ export class PlayScene extends Scene {
     }
 
     return widths;
+  }
+
+  // ──────────────────────────────────────────
+  //  物理碰撞系统
+  // ──────────────────────────────────────────
+
+  /**
+   * 每帧物理更新——墨灵对笔画施加力 + 更新动态点位置
+   */
+  _updatePhysics(dt) {
+    const spirits = this._spiritMgr.getPhysicalSpirits();
+
+    // 对每个墨灵，向附近的笔画点施加力
+    for (const s of spirits) {
+      this._strokeMgr.applySpiritForce(
+        s.x, s.y, s.velX, s.velY, s.spiritType
+      );
+    }
+
+    // 更新所有动态点的物理状态（弹簧回弹+阻尼）
+    const hasDynamic = this._strokeMgr.updatePhysics(dt);
+
+    // 如果有动态点，标记缓存需要重建（动态点恢复静止后需要重新渲染到缓存）
+    if (hasDynamic) {
+      this._strokeCacheDirty = true;
+      this._forceFullCacheRebuild = true;
+    }
+  }
+
+  /**
+   * 渲染被物理推动的动态笔画点（脱离缓存的实时渲染层）
+   * 在缓存笔画之上、气流光点之下渲染
+   * 使用与缓存相同但半透明的墨色，带微弱发光效果
+   * @param {CanvasRenderingContext2D} ctx
+   */
+  _renderDynamicPoints(ctx) {
+    const segments = this._strokeMgr.getDynamicSegments();
+    if (segments.length === 0) return;
+
+    ctx.save();
+    for (const seg of segments) {
+      const inkConf = INK_CONFIG[seg.inkType] || INK_CONFIG[INK_TYPES.XUAN];
+      ctx.fillStyle = inkConf.color;
+      ctx.shadowColor = inkConf.glowColor;
+      ctx.shadowBlur = 6; // 被推动的线条有微弱发光
+
+      for (const p of seg.points) {
+        if (!p.isDynamic) continue;
+        const r = Math.max(1, 3); // 固定半径，简化渲染
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.shadowBlur = 0;
+    ctx.shadowColor = 'transparent';
+    ctx.restore();
   }
 
   /**
@@ -956,6 +1102,7 @@ export class PlayScene extends Scene {
     this._inkBar.onResize(width, height);
     this._guideBtn.onResize(width, height);
     this._finishBtn.onResize(width, height);
+    this._inkMeter.onResize(width, height);
   }
 
   pause() {
@@ -990,6 +1137,7 @@ export class PlayScene extends Scene {
     this._inkBar = null;
     this._guideBtn = null;
     this._finishBtn = null;
+    this._inkMeter = null;
     this._glows = [];
     this._nodePositions.clear();
     this._currentStroke = null;

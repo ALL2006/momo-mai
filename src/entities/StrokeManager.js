@@ -2,12 +2,22 @@
  * @module StrokeManager
  * @description 笔画数据管理器——管理所有已完成的笔画、提取节点（端点+拐点）
  *              每条笔画存储完整采样点和简化后的关键节点，供回路检测使用
+ *              物理碰撞：渲染点支持物理属性（速度/弹簧回弹），墨灵推动线条时激活
  * @exports StrokeManager
  * @dependencies config
  * @status complete
  */
 
 import { config } from '../config.js';
+
+/** 物理参数（从config读取，提供默认值） */
+const PHYS_DEFAULTS = {
+  forceRadius: 50,
+  springForce: 3.0,
+  damping: 0.95,
+  restThreshold: 0.5,
+  spiritMass: { moyu: 1.0, moshe: 0.6, modie: 0.5, moque: 1.0, mogui: 2.0, mofeng: 1.2, molong: 2.5 },
+};
 
 /** 自增ID计数器 */
 let _nextId = 0;
@@ -161,7 +171,20 @@ export class StrokeManager {
 
     const stroke = {
       id: ++_nextId,
-      points: renderPoints,
+      points: renderPoints.map(p => ({
+        x: p.x,
+        y: p.y,
+        /** 静止位置（原始坐标，弹簧回弹目标） */
+        restX: p.x,
+        restY: p.y,
+        /** 速度（被墨灵推动时产生，有阻尼衰减） */
+        vx: 0,
+        vy: 0,
+        /** 是否处于物理动态中（脱离缓存，实时渲染） */
+        isDynamic: false,
+        /** 时间戳（保留用于宽度计算） */
+        time: p.time || 0,
+      })),
       inkType,
       nodes,
       /** 笔画创建时间（秒，由PlayScene设置） */
@@ -226,5 +249,122 @@ export class StrokeManager {
   clear() {
     this._strokes = [];
     _nextId = 0;
+  }
+
+  // ──────────────────────────────────────────
+  //  物理碰撞系统
+  // ──────────────────────────────────────────
+
+  /**
+   * 从墨灵位置施加力到附近的笔画点
+   * 墨灵飞过时，对forceRadius范围内的点施加推力
+   *
+   * @param {number} spiritX - 墨灵当前X坐标
+   * @param {number} spiritY - 墨灵当前Y坐标
+   * @param {number} spiritVx - 墨灵当前X速度
+   * @param {number} spiritVy - 墨灵当前Y速度
+   * @param {string} spiritType - 墨灵类型（影响质量）
+   */
+  applySpiritForce(spiritX, spiritY, spiritVx, spiritVy, spiritType) {
+    const physCfg = config.physics || PHYS_DEFAULTS;
+    const forceRadius = physCfg.forceRadius || PHYS_DEFAULTS.forceRadius;
+    const massMap = physCfg.spiritMass || PHYS_DEFAULTS.spiritMass;
+    const spiritMass = massMap[spiritType] || 1.0;
+
+    // 墨灵速度（像素/秒）
+    const spiritSpeed = Math.sqrt(spiritVx * spiritVx + spiritVy * spiritVy);
+    if (spiritSpeed < 5) return; // 太慢的墨灵不产生力
+
+    const forceRadiusSq = forceRadius * forceRadius;
+
+    for (const stroke of this._strokes) {
+      for (const point of stroke.points) {
+        const dx = point.x - spiritX;
+        const dy = point.y - spiritY;
+        const distSq = dx * dx + dy * dy;
+
+        if (distSq < forceRadiusSq && distSq > 1) {
+          const d = Math.sqrt(distSq);
+          // 力 = 质量 × 速度 / 距离² （反平方衰减）
+          const force = spiritMass * spiritSpeed * 0.0003 / (d * d);
+          point.vx += (dx / d) * force;
+          point.vy += (dy / d) * force;
+
+          // 标记为动态（脱离缓存）
+          if (!point.isDynamic) {
+            point.isDynamic = true;
+          }
+        }
+      }
+    }
+  }
+
+  /**
+   * 每帧更新所有动态点的物理状态
+   * 弹簧力拉回原位 + 速度阻尼衰减
+   *
+   * @param {number} dt - 帧间隔（秒）
+   * @returns {boolean} 是否有动态点（影响缓存重建判断）
+   */
+  updatePhysics(dt) {
+    const physCfg = config.physics || PHYS_DEFAULTS;
+    const springForce = physCfg.springForce || PHYS_DEFAULTS.springForce;
+    const damping = physCfg.damping || PHYS_DEFAULTS.damping;
+    const restThreshold = physCfg.restThreshold || PHYS_DEFAULTS.restThreshold;
+
+    let hasDynamic = false;
+
+    for (const stroke of this._strokes) {
+      for (const point of stroke.points) {
+        if (!point.isDynamic) continue;
+
+        // 弹簧力：拉向原始位置
+        point.vx += (point.restX - point.x) * springForce * dt;
+        point.vy += (point.restY - point.y) * springForce * dt;
+
+        // 阻尼衰减
+        point.vx *= damping;
+        point.vy *= damping;
+
+        // 更新位置
+        point.x += point.vx;
+        point.y += point.vy;
+
+        // 检查是否恢复静止
+        const speed = Math.sqrt(point.vx * point.vx + point.vy * point.vy);
+        if (speed < restThreshold) {
+          // 恢复到原始位置
+          point.x = point.restX;
+          point.y = point.restY;
+          point.vx = 0;
+          point.vy = 0;
+          point.isDynamic = false;
+        } else {
+          hasDynamic = true;
+        }
+      }
+    }
+
+    return hasDynamic;
+  }
+
+  /**
+   * 获取所有正在动态的笔画点（用于PlayScene实时渲染层）
+   * @returns {Array<{strokeIndex:number, points:Array, inkType:string}>}
+   */
+  getDynamicSegments() {
+    const result = [];
+    for (let i = 0; i < this._strokes.length; i++) {
+      const stroke = this._strokes[i];
+      const dynamicPoints = stroke.points.filter(p => p.isDynamic);
+      if (dynamicPoints.length > 0) {
+        result.push({
+          strokeIndex: i,
+          points: dynamicPoints,
+          inkType: stroke.inkType,
+        });
+      }
+    }
+    return result;
   }
 }

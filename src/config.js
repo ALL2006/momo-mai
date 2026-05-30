@@ -269,6 +269,57 @@ export const config = {
     buttonRadius: 20,
   },
 
+  /** 墨量系统参数 */
+  inkMeter: {
+    /** 每局起始墨量（滴） */
+    maxInk: 100,
+    /** 墨色消耗系数：玄墨×1.0 / 朱墨×1.2 / 青墨×0.8 / 金墨×2.5 */
+    inkCostMultiplier: { xuan: 1.0, zhu: 1.2, qing: 0.8, jin: 2.5 },
+    /** 每像素路径消耗的墨量（×消耗系数） */
+    costPerPixel: 0.08,
+    /** 回路闭合墨量回收：周长 × 回收系数 */
+    loopRecoveryRate: 0.1,
+    /** 融合墨量回收（固定值） */
+    fusionRecovery: 15,
+    /** 低墨量警告阈值（低于此比例闪烁警告） */
+    warningRatio: 0.3,
+    /** 墨量条高度（px） */
+    barHeight: 8,
+    /** 墨量条宽度占屏幕比例 */
+    barWidthRatio: 0.35,
+    /** 墨量条距顶部距离（px） */
+    barTopMargin: 10,
+    /** 墨量条Y位置（在分数HUD下方） */
+    barY: 42,
+    /** 墨量耗尽后自动结算延迟（秒） */
+    autoEndDelay: 2.0,
+    /** 浓墨阈值（>此比例线条清晰） */
+    thickThreshold: 0.7,
+    /** 淡墨阈值（>此比例线条变细变淡） */
+    thinThreshold: 0.3,
+  },
+
+  /** 物理碰撞参数 */
+  physics: {
+    /** 力的影响半径（px） */
+    forceRadius: 50,
+    /** 弹簧回复力系数 */
+    springForce: 3.0,
+    /** 速度阻尼系数（0~1，越大衰减越快） */
+    damping: 0.95,
+    /** 墨灵质量配置（按类型） */
+    spiritMass: {
+      moyu: 1.0, moshe: 0.6, modie: 0.5,
+      moque: 1.0, mogui: 2.0, mofeng: 1.2, molong: 2.5,
+    },
+    /** 碰撞溅射粒子数 */
+    splashCount: 5,
+    /** 速度阈值（低于此值视为静止，回归缓存） */
+    restThreshold: 0.5,
+    /** 物理检测频率（每N帧检测一次，墨灵>15时降频） */
+    detectInterval: 1,
+  },
+
   /** 调试模式 */
   debug: {
     enabled: false,

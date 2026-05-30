@@ -76,6 +76,12 @@ class Spirit {
     this.wanderTimer = 0;
     /** 漫游总时长（本次漫游应持续的秒数） */
     this.wanderTotal = 0;
+    /** 上一帧位置（用于计算速度，供物理碰撞用） */
+    this.prevX = x;
+    this.prevY = y;
+    /** 速度（像素/帧，由update计算） */
+    this.velX = 0;
+    this.velY = 0;
     /** 是否正在播放欢喜反应动画 */
     this.reacting = false;
     /** 欢喜反应开始时刻（全局时间秒） */
@@ -401,6 +407,10 @@ export class SpiritManager {
     for (const s of this._spirits) {
       s.age += dt;
 
+      // 记录移动前位置（用于速度计算）
+      s.prevX = s.x;
+      s.prevY = s.y;
+
       switch (s.phase) {
         case 'born':
           this._updateBorn(s, dt);
@@ -420,6 +430,12 @@ export class SpiritManager {
     this._updateRepulsion();
     // 更新融合动画
     this._updateFusionAnims();
+
+    // 计算每个墨灵的速度（供物理碰撞使用）
+    for (const s of this._spirits) {
+      s.velX = s.x - s.prevX;
+      s.velY = s.y - s.prevY;
+    }
   }
 
   // ──────────────────────────────────────────
@@ -1013,6 +1029,23 @@ export class SpiritManager {
   // ──────────────────────────────────────────
   //  统计查询
   // ──────────────────────────────────────────
+
+  /**
+   * 获取所有墨灵的位置和速度（供物理碰撞系统使用）
+   * 只返回非born阶段的墨灵
+   * @returns {Array<{x:number, y:number, velX:number, velY:number, spiritType:string}>}
+   */
+  getPhysicalSpirits() {
+    return this._spirits
+      .filter(s => s.phase !== 'born')
+      .map(s => ({
+        x: s.x,
+        y: s.y,
+        velX: s.velX,
+        velY: s.velY,
+        spiritType: s.spiritType,
+      }));
+  }
 
   /**
    * 获取墨灵总数

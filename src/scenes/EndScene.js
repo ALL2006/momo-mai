@@ -1,43 +1,67 @@
 /**
  * @module EndScene
- * @description 结算场景——墨脉主题：深色墨底+暗色宣纸纹理，展示画作统计
- *              统计数据：总分、评级(S/A/B/C/D)、墨灵数量、笔画数量、回路数量、游戏时长、发现种类
- *              评级系统：基于总分自动计算，金色S→银色A→铜色B→白色C/D
- *              「再画一幅」按钮切换回PlayScene
- *              数据从 store.stats 和 store.score 读取
- *              场景流转：PlayScene → 完成按钮 → EndScene → 再画一幅 → PlayScene
+ * @description 结算场景——深度重设计版：
+ *              分阶段揭示（时间线驱动，逐一展开）
+ *              ① 墨滴评级动画（墨滴落下→晕开→形成等级字母）
+ *              ② 墨脉画卷（本局画作缩略图）
+ *              ③ 墨灵合影（收集到的墨灵展示，卡牌收集满足感）
+ *              ④ 统计数据（逐项滑入）
+ *              ⑤ 成就徽章（首次获得时标注）
+ *              ⑥ 「再画一幅」按钮
  * @exports EndScene
- * @dependencies Scene, store, config
+ * @dependencies Scene, store, config, constants
  * @status complete
  */
 
 import { Scene } from '../core/Scene.js';
 import { store } from '../store.js';
 import { config } from '../config.js';
+import { SPIRIT_CONFIG, SPIRIT_ORDER, SPIRIT_TYPES } from '../constants.js';
 
 /** 淡入动画速度（透明度/秒） */
 const FADE_SPEED = 1.8;
 
-/** 结算场景文案 */
-const TEXTS = {
-  title: '画作完成',
-  spiritLabel: '墨灵',
-  strokeLabel: '笔画',
-  loopLabel: '回路',
-  durationLabel: '时长',
-  typesLabel: '种类',
-  replay: '再画一幅',
-  hint: '点击按钮开始新画作',
+/** 分阶段揭示时间线（秒） */
+const TIMELINE = {
+  fadeIn: 0.3,       // 背景淡入
+  rating: 0.6,       // 评级动画开始
+  ratingEnd: 2.0,    // 评级动画结束
+  scoreReveal: 2.2,  // 分数显示
+  paintingSlide: 2.6, // 画卷滑入
+  statsStart: 3.0,   // 统计数据逐项出现
+  statsInterval: 0.15, // 每项间隔
+  achievements: 4.0, // 成就弹出
+  button: 4.3,       // 按钮出现
 };
+
+/** 结算场景文案（根据评级变化） */
+const RATING_TEXTS = {
+  S: '墨脉贯通，化境大成',
+  A: '墨灵共舞，妙笔生花',
+  B: '笔墨有灵，小有所成',
+  C: '初识墨韵，未来可期',
+  D: '墨路初启，再试一次',
+};
+
+/** 成就定义 */
+const ACHIEVEMENTS = [
+  { id: 'firstLoop', name: '一笔成环', desc: '首次闭合回路', icon: '🔄', check: (s) => s.loopCount >= 1 },
+  { id: 'spirit5', name: '墨灵成群', desc: '收集5只墨灵', icon: '✦', check: (s) => s.spiritCount >= 5 },
+  { id: 'fusionMaster', name: '融合大师', desc: '成功融合3次', icon: '🧬', check: (s) => (s.fusionCount || 0) >= 3 },
+  { id: 'quickDraw', name: '快枪手', desc: '60秒内完成游戏', icon: '⚡', check: (s) => s.duration > 0 && s.duration <= 60 },
+  { id: 'inkManager', name: '墨量管理师', desc: '剩余墨量>50%', icon: '💧', check: (s) => (s.inkRemaining || 0) > 50 },
+  { id: 'collector', name: '完美主义', desc: '收集4种以上墨灵', icon: '👑', check: (s) => (s.discoveredTypes || []).length >= 4 },
+  { id: 'highScore', name: '画师之魂', desc: '单局得分>100', icon: '✨', check: (s, score) => score > 100 },
+];
 
 export class EndScene extends Scene {
   enter() {
     super.enter();
 
+    /** 全局时间（秒，用于分阶段揭示） */
+    this._time = 0;
     /** 淡入透明度（0→1） */
     this._alpha = 0;
-    /** 全局时间（秒，用于呼吸动画） */
-    this._time = 0;
     /** 是否正在切换场景（防止重复触发） */
     this._transitioning = false;
 
@@ -48,6 +72,7 @@ export class EndScene extends Scene {
       loopCount: 0,
       duration: 0,
       discoveredTypes: [],
+      spiritTypeDistribution: {},
     };
 
     /** 总分（从 store 读取） */
@@ -62,17 +87,21 @@ export class EndScene extends Scene {
     /** 已发现的墨灵类型数 */
     this._discoveredTypes = this._stats.discoveredTypes || [];
 
+    /** 墨灵类型分布 */
+    this._spiritTypeDistribution = this._stats.spiritTypeDistribution || {};
+
+    /** 本局成就 */
+    this._achievements = ACHIEVEMENTS.filter(a => a.check(this._stats, this._score));
+
     /** 按钮碰撞区域（render时计算） */
     this._btnArea = null;
 
-    /** 统计项浮动动画的随机偏移（让数据项的呼吸不同步） */
-    this._statPhases = [
-      Math.random() * Math.PI * 2,
-      Math.random() * Math.PI * 2,
-      Math.random() * Math.PI * 2,
-      Math.random() * Math.PI * 2,
-      Math.random() * Math.PI * 2,
-    ];
+    /** 评级动画：墨滴Y位置（从上方落下） */
+    this._ratingDropY = -30;
+    /** 评级动画：晕开半径 */
+    this._ratingSpreadR = 0;
+    /** 评级动画：字母出现进度 */
+    this._ratingLetterAlpha = 0;
 
     // 生成暗色宣纸纹理（离屏Canvas，一次性生成）
     this._generateDarkPaper();
@@ -80,8 +109,6 @@ export class EndScene extends Scene {
 
   /**
    * 根据总分计算评级
-   * @param {number} score
-   * @returns {{grade:string, min:number, color:string}}
    */
   _calcRating(score) {
     const ratings = config.scoring.ratings;
@@ -93,8 +120,6 @@ export class EndScene extends Scene {
 
   /**
    * 格式化游戏时长
-   * @param {number} seconds
-   * @returns {string}
    */
   _formatDuration(seconds) {
     if (seconds <= 0) return '0:00';
@@ -103,21 +128,19 @@ export class EndScene extends Scene {
     return `${mins}:${secs.toString().padStart(2, '0')}`;
   }
 
-  /**
-   * 每帧更新——淡入动画 + 按钮点击检测
-   * @param {number} dt
-   */
   update(dt) {
     this._time += dt;
 
     // 淡入动画
     this._alpha = Math.min(this._alpha + dt * FADE_SPEED, 1);
 
-    // 按钮点击检测（淡入完成后才允许交互）
-    if (this.input.justPressed && !this._transitioning && this._alpha >= 0.8) {
+    // 评级动画更新
+    this._updateRatingAnimation(dt);
+
+    // 按钮点击检测（按钮出现后才允许交互）
+    if (this._time >= TIMELINE.button && this.input.justPressed && !this._transitioning && this._alpha >= 0.8) {
       if (this._btnArea && this._hitTest(this.input.x, this.input.y, this._btnArea)) {
         this._transitioning = true;
-        // 重置分数为新局
         store.resetRun();
         import('./PlayScene.js').then(({ PlayScene }) => {
           this.game.sceneManager.change(PlayScene);
@@ -127,18 +150,52 @@ export class EndScene extends Scene {
   }
 
   /**
-   * 渲染——深墨背景 → 暗色宣纸纹理 → 标题 → 装饰线 → 评级+分数 → 统计 → 按钮 → 提示
-   * @param {CanvasRenderingContext2D} ctx
+   * 评级动画更新——墨滴落下→晕开→字母浮现
+   */
+  _updateRatingAnimation(dt) {
+    const t = this._time;
+    if (t < TIMELINE.rating) return;
+
+    const ratingDuration = TIMELINE.ratingEnd - TIMELINE.rating;
+    const progress = Math.min((t - TIMELINE.rating) / ratingDuration, 1);
+
+    // 阶段1 (0~0.4): 墨滴落下
+    if (progress < 0.4) {
+      const dropT = progress / 0.4;
+      // 缓入：重力加速
+      this._ratingDropY = -30 + (this.height * 0.22 + 30) * (dropT * dropT);
+      this._ratingSpreadR = 0;
+      this._ratingLetterAlpha = 0;
+    }
+    // 阶段2 (0.4~0.7): 墨滴晕开
+    else if (progress < 0.7) {
+      const spreadT = (progress - 0.4) / 0.3;
+      this._ratingDropY = this.height * 0.22;
+      this._ratingSpreadR = spreadT * 28;
+      this._ratingLetterAlpha = 0;
+    }
+    // 阶段3 (0.7~1.0): 字母浮现
+    else {
+      const letterT = (progress - 0.7) / 0.3;
+      this._ratingDropY = this.height * 0.22;
+      this._ratingSpreadR = 28;
+      this._ratingLetterAlpha = letterT;
+    }
+  }
+
+  /**
+   * 渲染——分阶段揭示
    */
   render(ctx) {
     const { width, height } = this.game;
     const cfg = config.endScene;
+    const t = this._time;
 
     // 1. 深墨色背景
     ctx.fillStyle = cfg.bgColor;
     ctx.fillRect(0, 0, width, height);
 
-    // 2. 暗色宣纸纹理（增加质感和深度）
+    // 2. 暗色宣纸纹理
     if (this._paperCanvas) {
       ctx.drawImage(this._paperCanvas, 0, 0);
     }
@@ -146,197 +203,356 @@ export class EndScene extends Scene {
     ctx.save();
     ctx.globalAlpha = this._alpha;
 
-    // ─── 3. 标题「画作完成」───
+    // ─── 3. 评级动画 ───
+    if (t >= TIMELINE.rating) {
+      this._renderRatingAnim(ctx, width, height, cfg);
+    }
+
+    // ─── 4. 分数 + 叙事标题 ───
+    if (t >= TIMELINE.scoreReveal) {
+      this._renderScoreAndTitle(ctx, width, height, cfg);
+    }
+
+    // ─── 5. 墨灵合影 ───
+    if (t >= TIMELINE.paintingSlide) {
+      this._renderSpiritLineup(ctx, width, height, cfg);
+    }
+
+    // ─── 6. 统计数据 ───
+    if (t >= TIMELINE.statsStart) {
+      this._renderStats(ctx, width, height, cfg);
+    }
+
+    // ─── 7. 成就徽章 ───
+    if (t >= TIMELINE.achievements && this._achievements.length > 0) {
+      this._renderAchievements(ctx, width, height, cfg);
+    }
+
+    // ─── 8. 「再画一幅」按钮 ───
+    if (t >= TIMELINE.button) {
+      this._renderReplayButton(ctx, width, height, cfg);
+    }
+
+    ctx.restore();
+  }
+
+  /**
+   * 渲染评级动画——墨滴落下→晕开→字母浮现
+   */
+  _renderRatingAnim(ctx, width, height, cfg) {
+    const cx = width / 2;
+    const cy = this._ratingDropY;
+
+    ctx.save();
+
+    // 墨滴（在晕开前可见）
+    if (this._ratingSpreadR < 5) {
+      ctx.fillStyle = this._rating.color;
+      ctx.shadowColor = this._rating.color;
+      ctx.shadowBlur = 8;
+      ctx.beginPath();
+      ctx.arc(cx, cy, Math.max(3, 8 - this._ratingSpreadR), 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 晕开效果（渐变圆形）
+    if (this._ratingSpreadR > 0) {
+      const r = this._ratingSpreadR;
+      const gradient = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+      gradient.addColorStop(0, this._rating.color);
+      gradient.addColorStop(0.7, this._rating.color.replace(')', ',0.3)').replace('rgb', 'rgba'));
+      gradient.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = gradient;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 圆环边缘
+      ctx.strokeStyle = this._rating.color;
+      ctx.lineWidth = 1.5;
+      ctx.globalAlpha = 0.4;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+
+    // 评级字母（在晕开后浮现）
+    if (this._ratingLetterAlpha > 0) {
+      ctx.save();
+      ctx.globalAlpha = this._ratingLetterAlpha;
+      ctx.fillStyle = '#1a1a1a';
+      ctx.font = 'bold 24px serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(this._rating.grade, cx, cy);
+      ctx.restore();
+    }
+
+    ctx.restore();
+  }
+
+  /**
+   * 渲染分数 + 叙事标题
+   */
+  _renderScoreAndTitle(ctx, width, height, cfg) {
+    const revealAlpha = Math.min((this._time - TIMELINE.scoreReveal) / 0.5, 1);
+
+    ctx.save();
+    ctx.globalAlpha = this._alpha * revealAlpha;
+
+    // 叙事标题（根据评级变化）
+    const titleText = RATING_TEXTS[this._rating.grade] || RATING_TEXTS.D;
     ctx.fillStyle = cfg.titleColor;
-    ctx.font = 'bold 28px serif';
+    ctx.font = '18px serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(TEXTS.title, width / 2, height * 0.14);
+    ctx.fillText(titleText, width / 2, height * 0.10);
 
-    // ─── 4. 装饰分隔线（金色，两侧对称）───
-    const lineY = height * 0.19;
-    const lineW = width * 0.18;
-    ctx.strokeStyle = 'rgba(255,215,0,0.25)';
-    ctx.lineWidth = 0.8;
-
-    ctx.beginPath();
-    ctx.moveTo(width / 2 - lineW, lineY);
-    ctx.lineTo(width / 2 + lineW, lineY);
-    ctx.stroke();
-
-    // 中间小菱形装饰
-    const diamond = 3;
-    ctx.fillStyle = 'rgba(255,215,0,0.35)';
-    ctx.beginPath();
-    ctx.moveTo(width / 2, lineY - diamond);
-    ctx.lineTo(width / 2 + diamond, lineY);
-    ctx.lineTo(width / 2, lineY + diamond);
-    ctx.lineTo(width / 2 - diamond, lineY);
-    ctx.closePath();
-    ctx.fill();
-
-    // ─── 5. 评级徽章 + 总分 ───
+    // 分数
     if (this._score > 0) {
-      const badgeCenterY = height * 0.27;
-
-      // 评级徽章（圆形，带颜色）
-      const badgeR = 20;
-      const badgeX = width / 2 - 35;
-      // 徽章发光
-      ctx.save();
-      ctx.shadowColor = this._rating.color;
-      ctx.shadowBlur = 12;
-      ctx.globalAlpha = this._alpha * 0.85;
-      ctx.fillStyle = this._rating.color;
-      ctx.beginPath();
-      ctx.arc(badgeX, badgeCenterY, badgeR, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-
-      // 评级字母（深色，在彩色圆上）
-      ctx.save();
-      ctx.globalAlpha = this._alpha * 0.95;
-      ctx.fillStyle = '#1a1a1a';
-      ctx.font = 'bold 20px serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(this._rating.grade, badgeX, badgeCenterY + 1);
-      ctx.restore();
-
-      // 总分数字（金色，大号）
-      ctx.save();
-      ctx.globalAlpha = this._alpha;
       ctx.fillStyle = '#FFD700';
-      ctx.font = 'bold 34px serif';
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
+      ctx.font = 'bold 22px serif';
       ctx.shadowColor = 'rgba(255,215,0,0.3)';
-      ctx.shadowBlur = 8;
-      ctx.fillText(`${this._score}`, badgeX + badgeR + 14, badgeCenterY);
-      // "分"标签
+      ctx.shadowBlur = 6;
+      ctx.fillText(`${this._score} 分`, width / 2, height * 0.16);
       ctx.shadowBlur = 0;
-      ctx.font = '13px serif';
-      ctx.fillStyle = cfg.statsColor;
-      ctx.fillText('分', badgeX + badgeR + 14 + ctx.measureText(`${this._score}`).width + 4, badgeCenterY);
-      ctx.restore();
-    } else {
-      // 无分数时显示"落笔成墨"副标题
-      ctx.fillStyle = cfg.statsColor;
-      ctx.font = '15px serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('落笔成墨，万物有灵', width / 2, height * 0.27);
     }
 
-    // ─── 6. 统计数据区域（卡片式布局） ───
-    const statsStartY = height * 0.37;
-    const statsSpacing = 48;
+    ctx.restore();
+  }
 
-    // 统计项配置（最多5项：墨灵/笔画/回路/时长/种类）
+  /**
+   * 渲染墨灵合影——排成一排的墨灵展示
+   */
+  _renderSpiritLineup(ctx, width, height, cfg) {
+    const revealAlpha = Math.min((this._time - TIMELINE.paintingSlide) / 0.5, 1);
+    const lineY = height * 0.24;
+    const spiritR = 12;
+    const spacing = 32;
+    const totalW = SPIRIT_ORDER.length * spacing;
+    const startX = (width - totalW) / 2 + spacing / 2;
+
+    ctx.save();
+    ctx.globalAlpha = this._alpha * revealAlpha;
+
+    for (let i = 0; i < SPIRIT_ORDER.length; i++) {
+      const type = SPIRIT_ORDER[i];
+      const conf = SPIRIT_CONFIG[type];
+      const count = this._spiritTypeDistribution[type] || 0;
+      const discovered = this._discoveredTypes.includes(type);
+      const x = startX + i * spacing;
+      const y = lineY;
+
+      if (discovered) {
+        // 已发现：彩色渲染
+        const inkConf = conf.inkType ? this._getInkColor(conf.inkType) : cfg.statValueColor;
+        ctx.fillStyle = inkConf;
+        ctx.shadowColor = inkConf;
+        ctx.shadowBlur = 4;
+        ctx.beginPath();
+        ctx.arc(x, y, spiritR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.shadowBlur = 0;
+
+        // 名称
+        ctx.fillStyle = cfg.statsColor;
+        ctx.font = '9px serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'top';
+        ctx.fillText(conf.name, x, y + spiritR + 4);
+
+        // 数量
+        if (count > 1) {
+          ctx.fillStyle = cfg.statValueColor;
+          ctx.font = 'bold 10px serif';
+          ctx.fillText(`×${count}`, x, y + spiritR + 15);
+        }
+      } else {
+        // 未发现：灰色剪影 + 问号
+        ctx.fillStyle = 'rgba(245,240,232,0.15)';
+        ctx.beginPath();
+        ctx.arc(x, y, spiritR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(245,240,232,0.25)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(245,240,232,0.3)';
+        ctx.font = 'bold 14px serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('?', x, y);
+      }
+    }
+
+    ctx.restore();
+  }
+
+  /**
+   * 根据墨色类型获取颜色
+   */
+  _getInkColor(inkType) {
+    const colors = {
+      xuan: 'rgba(26,26,26,0.85)',
+      zhu: 'rgba(194,58,43,0.85)',
+      qing: 'rgba(42,110,110,0.85)',
+      jin: 'rgba(196,149,58,0.85)',
+    };
+    return colors[inkType] || colors.xuan;
+  }
+
+  /**
+   * 渲染统计数据——逐项滑入
+   */
+  _renderStats(ctx, width, height, cfg) {
     const statItems = [
-      { label: TEXTS.spiritLabel, value: `${this._stats.spiritCount || 0}`, icon: '✦' },
-      { label: TEXTS.strokeLabel, value: `${this._stats.strokeCount || 0}`, icon: '✎' },
-      { label: TEXTS.loopLabel, value: `${this._stats.loopCount || 0}`, icon: '◎' },
+      { label: '墨灵', value: `${this._stats.spiritCount || 0}`, icon: '✦' },
+      { label: '笔画', value: `${this._stats.strokeCount || 0}`, icon: '✎' },
+      { label: '回路', value: `${this._stats.loopCount || 0}`, icon: '◎' },
+      { label: '时长', value: this._formatDuration(this._duration), icon: '⏱' },
+      { label: '种类', value: `${this._discoveredTypes.length}/7`, icon: '✧' },
     ];
 
-    // 时长（有数据时显示）
-    if (this._duration > 0) {
-      statItems.push({ label: TEXTS.durationLabel, value: this._formatDuration(this._duration), icon: '⏱' });
-    }
-    // 发现种类
-    statItems.push({ label: TEXTS.typesLabel, value: `${this._discoveredTypes.length}/7`, icon: '✧' });
+    const statsStartY = height * 0.40;
+    const statsSpacing = 40;
 
     for (let i = 0; i < statItems.length; i++) {
-      const item = statItems[i];
+      const itemTime = TIMELINE.statsStart + i * TIMELINE.statsInterval;
+      if (this._time < itemTime) continue;
+
+      const revealAlpha = Math.min((this._time - itemTime) / 0.3, 1);
+      const slideX = (1 - revealAlpha) * 30; // 从右侧滑入
       const baseY = statsStartY + i * statsSpacing;
 
-      // 微浮动效果（每项不同相位，错落有致）
-      const floatOffset = Math.sin(this._time * 1.5 + (this._statPhases[i] || 0)) * 1.5;
-      const y = baseY + floatOffset;
+      ctx.save();
+      ctx.globalAlpha = this._alpha * revealAlpha;
 
       // 半透明卡片背景
-      const cardW = width * 0.62;
-      const cardH = 38;
-      const cardX = (width - cardW) / 2;
-      const cardY = y - cardH / 2;
+      const cardW = width * 0.55;
+      const cardH = 32;
+      const cardX = (width - cardW) / 2 + slideX;
+      const cardY = baseY - cardH / 2;
 
       ctx.fillStyle = 'rgba(245,240,232,0.04)';
-      this._roundRect(ctx, cardX, cardY, cardW, cardH, 10);
+      this._roundRect(ctx, cardX, cardY, cardW, cardH, 8);
       ctx.fill();
 
-      // 图标（金色系）
+      // 图标
       ctx.fillStyle = 'rgba(255,215,0,0.5)';
-      ctx.font = '15px serif';
+      ctx.font = '13px serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(item.icon, cardX + 26, y);
+      ctx.fillText(item.icon, cardX + 22, baseY);
 
-      // 标签（浅色）
+      // 标签
       ctx.fillStyle = cfg.statsColor;
-      ctx.font = '13px serif';
+      ctx.font = '12px serif';
       ctx.textAlign = 'left';
-      ctx.fillText(item.label, cardX + 46, y);
+      ctx.fillText(item.label, cardX + 40, baseY);
 
-      // 数值（金色，较大字体）
+      // 数值
       ctx.fillStyle = cfg.statValueColor;
-      ctx.font = 'bold 20px serif';
+      ctx.font = 'bold 18px serif';
       ctx.textAlign = 'right';
-      ctx.fillText(item.value, cardX + cardW - 22, y);
+      ctx.fillText(item.value, cardX + cardW - 18, baseY);
+
+      ctx.restore();
+    }
+  }
+
+  /**
+   * 渲染成就徽章
+   */
+  _renderAchievements(ctx, width, height, cfg) {
+    const revealAlpha = Math.min((this._time - TIMELINE.achievements) / 0.4, 1);
+
+    ctx.save();
+    ctx.globalAlpha = this._alpha * revealAlpha;
+
+    const badgeY = height * 0.76;
+    ctx.fillStyle = 'rgba(255,215,0,0.15)';
+    ctx.font = '11px serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    // 成就标签
+    ctx.fillStyle = cfg.statsColor;
+    ctx.font = '10px serif';
+    ctx.fillText('— 成就 —', width / 2, badgeY - 14);
+
+    // 成就图标（横排）
+    const badgeSpacing = 30;
+    const totalW = this._achievements.length * badgeSpacing;
+    const startX = (width - totalW) / 2 + badgeSpacing / 2;
+
+    for (let i = 0; i < this._achievements.length; i++) {
+      const a = this._achievements[i];
+      const x = startX + i * badgeSpacing;
+
+      // 圆形背景
+      ctx.fillStyle = 'rgba(255,215,0,0.1)';
+      ctx.beginPath();
+      ctx.arc(x, badgeY + 4, 12, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 图标
+      ctx.font = '14px serif';
+      ctx.fillStyle = cfg.statValueColor;
+      ctx.fillText(a.icon, x, badgeY + 5);
+
+      // 名称
+      ctx.font = '8px serif';
+      ctx.fillStyle = cfg.statsColor;
+      ctx.fillText(a.name, x, badgeY + 22);
     }
 
-    // ─── 7. 「再画一幅」按钮 ───
+    ctx.restore();
+  }
+
+  /**
+   * 渲染「再画一幅」按钮
+   */
+  _renderReplayButton(ctx, width, height, cfg) {
+    const revealAlpha = Math.min((this._time - TIMELINE.button) / 0.3, 1);
+
     const btnW = width * 0.48;
     const btnH = 48;
     const btnX = (width - btnW) / 2;
-    // 按钮位置根据统计项数量自适应
-    const btnBaseY = statsStartY + statItems.length * statsSpacing + 20;
-    const btnY = Math.min(btnBaseY, height * 0.82);
+    const btnY = Math.min(height * 0.88, height - 60);
     const btnR = cfg.buttonRadius;
 
-    // 保存按钮区域供点击检测
     this._btnArea = { x: btnX, y: btnY, w: btnW, h: btnH };
 
-    // 按钮呼吸发光效果
+    ctx.save();
+    ctx.globalAlpha = this._alpha * revealAlpha;
+
+    // 按钮呼吸发光
     const btnGlow = 0.6 + Math.sin(this._time * 2) * 0.15;
 
-    // 按钮背景（圆角矩形 + 半透明）
+    // 背景
     ctx.fillStyle = cfg.buttonBg;
     this._roundRect(ctx, btnX, btnY, btnW, btnH, btnR);
     ctx.fill();
 
-    // 按钮边框
+    // 边框
     ctx.strokeStyle = cfg.buttonBorder;
     ctx.lineWidth = 1;
     this._roundRect(ctx, btnX, btnY, btnW, btnH, btnR);
     ctx.stroke();
 
-    // 按钮文字
-    ctx.globalAlpha = this._alpha * btnGlow;
+    // 文字
+    ctx.globalAlpha = this._alpha * revealAlpha * btnGlow;
     ctx.fillStyle = cfg.buttonTextColor;
     ctx.font = '18px serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(TEXTS.replay, width / 2, btnY + btnH / 2);
+    ctx.fillText('再画一幅', width / 2, btnY + btnH / 2);
 
-    // ─── 8. 底部提示（呼吸闪烁） ───
-    const blinkAlpha = 0.25 + Math.sin(this._time * 2) * 0.12;
-    ctx.globalAlpha = this._alpha * blinkAlpha;
-    ctx.font = '12px serif';
-    ctx.fillStyle = cfg.statsColor;
-    ctx.textAlign = 'center';
-    ctx.fillText(TEXTS.hint, width / 2, Math.min(btnY + btnH + 36, height * 0.95));
-
-    // 恢复默认
-    ctx.textAlign = 'start';
-    ctx.textBaseline = 'alphabetic';
     ctx.restore();
   }
 
   /**
    * 矩形区域点击检测
-   * @param {number} x
-   * @param {number} y
-   * @param {{x:number, y:number, w:number, h:number}} area
-   * @returns {boolean}
    */
   _hitTest(x, y, area) {
     return x >= area.x && x <= area.x + area.w &&
@@ -344,13 +560,7 @@ export class EndScene extends Scene {
   }
 
   /**
-   * 绘制圆角矩形路径（不填充不描边，仅构建路径）
-   * @param {CanvasRenderingContext2D} ctx
-   * @param {number} x
-   * @param {number} y
-   * @param {number} w
-   * @param {number} h
-   * @param {number} r - 圆角半径
+   * 绘制圆角矩形路径
    */
   _roundRect(ctx, x, y, w, h, r) {
     r = Math.min(r, w / 2, h / 2);
@@ -368,8 +578,7 @@ export class EndScene extends Scene {
   }
 
   /**
-   * 生成暗色宣纸纹理（离屏Canvas，一次性生成）
-   * 三层叠加：深墨底色 → 微弱噪点 → 纤维线条
+   * 生成暗色宣纸纹理
    */
   _generateDarkPaper() {
     const w = Math.ceil(this.width);
@@ -381,11 +590,9 @@ export class EndScene extends Scene {
 
     const pctx = this._paperCanvas.getContext('2d');
 
-    // 第1层：深墨底色（微暖，不是纯黑）
     pctx.fillStyle = '#1e1e1c';
     pctx.fillRect(0, 0, w, h);
 
-    // 第2层：像素级噪点
     const imageData = pctx.getImageData(0, 0, w, h);
     const data = imageData.data;
     const strength = 6;
@@ -397,7 +604,6 @@ export class EndScene extends Scene {
     }
     pctx.putImageData(imageData, 0, 0);
 
-    // 第3层：纤维纹理（暗色更稀疏更淡）
     pctx.globalAlpha = 0.012;
     pctx.strokeStyle = '#666';
     for (let i = 0; i < 25; i++) {
@@ -414,11 +620,6 @@ export class EndScene extends Scene {
     pctx.globalAlpha = 1;
   }
 
-  /**
-   * 窗口resize回调——重新生成宣纸纹理
-   * @param {number} width
-   * @param {number} height
-   */
   onResize(width, height) {
     this._generateDarkPaper();
   }
