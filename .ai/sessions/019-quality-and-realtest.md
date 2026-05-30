@@ -1,7 +1,8 @@
-# Session 019：代码质量 + 真机验证 + 最终提交
+# Session 019：多代理全面代码审计 + 真机验证 + 最终提交
 
 > 优先级：P0（截止：5.31 12:00）
 > 预计时长：1-2轮
+> ⚠️ 必须使用 Workflow 多代理审计，不要单代理逐文件读
 
 ## 启动指令
 
@@ -37,33 +38,49 @@
 
 ## 任务
 
-### Part 1：代码质量审查
-1. 重点审查 PlayScene.js（58KB，核心场景）：
-   - Canvas 每帧是否有对象创建导致 GC 抖动
-   - 事件监听 exit() 是否完整清理
-   - 边界情况：空数组、除零、NaN 传播
-2. 审查 4 个子模式的覆盖逻辑（FixedPlayScene/ChallengeScene/ZenScene）
-3. 审查 EndScene → MenuScene → 再次进入各模式的流转是否完整
-4. 审查图鉴面板 GuideScene 是否支持 15 个墨灵
+### Part 1：多代理全面代码审计（用 Workflow）
 
-### Part 2：真机效果验证
-1. 手机访问 https://www.masyun.site/momo/?v=19
-2. 验证：
-   - BootScene → MenuScene 开场动画流畅
-   - 点击进入模式选择 → 4 卡片显示
-   - 逐一进入 4 种模式，绘画+回路闭合+墨灵诞生
-   - 15 种墨灵是否能正常显示图片（不只是圆圈占位）
-   - EndScene 评级+长卷展示正常
-   - 返回 MenuScene → 再次进入不报错
-3. 移动端竖屏布局：无横向滚动条、触摸响应流畅
+**必须用 Workflow 工具启动多代理并行审计**，至少覆盖以下维度：
+
+#### 维度1：运行时崩溃风险
+- 审查所有场景文件（PlayScene/FixedPlayScene/ChallengeScene/ZenScene/MenuScene/EndScene/GuideScene/BootScene）
+- 检查：空值解引用、除零、NaN 传播、数组越界、undefined 属性访问
+- 检查：事件监听 exit() 清理是否完整
+- 检查：try-catch 是否覆盖所有可能失败的操作
+
+#### 维度2：Canvas 性能隐患
+- 检查：每帧是否有对象创建（new Array/new Object/闭包）导致 GC 抖动
+- 检查：离屏 Canvas 缓存是否正确使用和清理
+- 检查：shadowBlur/filter 等高开销操作是否在热路径中被滥用
+- 检查：requestAnimationFrame 是否稳定运行
+
+#### 维度3：场景流转完整性
+- 检查：BootScene→MenuScene→模式选择→对应PlayScene→EndScene→MenuScene 完整闭环
+- 检查：每个场景的 enter()/exit() 配对是否正确
+- 检查：再次进入同一模式是否正常（状态重置）
+- 检查：跨模式切换是否有残留状态
+
+#### 维度4：墨灵系统完整性
+- 检查：15个墨灵的判定规则是否都能触发
+- 检查：墨灵图片加载失败时是否有回退（圆形占位）
+- 检查：墨灵融合逻辑是否正确（碰撞检测+稀有度升级+冷却）
+- 检查：图鉴面板 GuideScene 是否显示全部15个墨灵
+
+**审计结果要汇总成问题清单，按严重程度排序（P0崩溃/P1功能异常/P2性能/P3体验）。**
+
+### Part 2：修复 + 真机验证
+1. 修复 Part 1 发现的所有 P0/P1 问题
+2. 手机访问 https://www.masyun.site/momo/?v=19 验证
+3. 验证 4 种模式都能正常进入和退出
+4. 验证 15 种墨灵图片正常显示
 
 ### Part 3：最终提交
-1. 修复所有发现的问题
-2. 重新 `npm run build && npm run zip`
-3. 确认 submit.zip < 8MB
-4. 同步到服务器
+1. 修复后重新 `npm run build && npm run zip`
+2. 确认 submit.zip < 8MB
+3. 同步到服务器 deploy 分支
 
 ## 验收标准
-- 代码无严重质量问题
+- 多代理审计完成，问题清单已生成
+- 所有 P0/P1 问题已修复
 - 真机 4 模式流畅运行
 - submit.zip 就绪，准备最终提交
