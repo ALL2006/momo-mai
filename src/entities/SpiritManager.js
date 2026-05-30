@@ -518,8 +518,10 @@ export class SpiritManager {
       }
 
       // 尝试图片渲染，失败则使用fallback
+      // 注意：_removeBackground处理后存的是Canvas（无.complete/.naturalWidth）
       const img = this._images.get(s.spiritType);
-      if (img && img.complete && img.naturalWidth > 0) {
+      const isReady = img && (img.complete === undefined || (img.complete && img.naturalWidth > 0));
+      if (isReady) {
         // 图片已加载 → 圆形裁剪后渲染，隐藏矩形边框
         ctx.save();
         ctx.beginPath();
