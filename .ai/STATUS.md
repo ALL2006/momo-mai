@@ -1,7 +1,7 @@
 # 项目状态 — 墨脉 · 抖音AI创变者黑客松
 
 > 每轮AI会话结束后更新此文件。新AI启动时先读本文件。
-> 最后更新：2026-05-30（Session 019 — 多代理审计+P0/P1/P2修复）
+> 最后更新：2026-05-30（Session 020 — shadowBlur热路径优化+最终提交）
 
 ## 完成度：100%（产品建议全部完成）+ 叙事系统扩展 + 多模式扩展
 
@@ -189,11 +189,27 @@ UI覆盖层      ██████████ 100%  — 完成（图鉴按钮+
 | 10 | P2 | PlayScene.js:621 | score默认0 |
 
 ### 未修复（有意跳过）
-- P1 shadowBlur热路径优化(3处) → 渲染重构风险大
+- P1 shadowBlur热路径优化(3处) → **已修复（Session 020）**
 - P2/P3 防御性编码+体验优化 ~34处 → 不影响功能
+
+## Session 020 修复记录
+
+### 已修复（3处 shadowBlur 热路径优化）
+| # | 位置 | 优化方式 |
+|---|------|----------|
+| 1 | ParticleBurst.js render() | 分批渲染：发光批+高光批，2N次save/restore→2次 |
+| 2 | SpiritManager.js ★★★★轨道粒子 | shadowBlur/shadowColor/fillStyle提到循环外，3×→1× |
+| 3 | PlayScene.js _renderStroke() | 发光覆盖层（合并路径单次fill），~100次shadowBlur→1次 |
+
+## 提交状态
+
+- ✅ submit.zip (1.6MB) 就绪
+- ✅ 服务器 https://www.masyun.site/momo/?v=21 已部署
+- ✅ 源码 main 分支已 push
+- ⏳ 海报 5.30 17:30 截止
+- ⏳ 作品 5.31 12:00 截止
 
 ## 下一步
 
-→ **Session 020**：shadowBlur性能优化 + 真机验证 + 最终提交
 → 比赛提交（海报+飞书文档+Demo视频）——非代码交付物
 → 作品硬性截止：5.31（明天）12:00
