@@ -4,9 +4,11 @@
  *              开场序列：墨滴落下→晕开→毛笔书写标题→副标题渐入→提示出现（≤3秒）
  *              背景：缓慢流动的淡墨纹理 + 半透明墨灵剪影游荡
  *              墨师境界：标题下方显示当前境界名称
- *              点击任意位置→墨纹汇聚→切换到PlayScene
+ *              点击标题→模式选择面板→选择模式→进入对应场景
+ *              右下角画卷档案按钮→存档面板
+ *              底部展示跨局墨脉长卷
  * @exports MenuScene
- * @dependencies Scene, PlayScene, config, store, constants
+ * @dependencies Scene, PlayScene, FixedPlayScene, ChallengeScene, ZenScene, config, store, constants
  * @status complete
  */
 
@@ -14,6 +16,8 @@ import { Scene } from '../core/Scene.js';
 import { config } from '../config.js';
 import { INK_CONFIG, INK_TYPES } from '../constants.js';
 import { store } from '../store.js';
+import { SaveManager } from '../systems/SaveManager.js';
+import { InkScroll } from '../effects/InkScroll.js';
 
 /** 开场序列时间线（秒） */
 const INTRO = {
@@ -26,6 +30,18 @@ const INTRO = {
   subtitleStart: 1.8,
   subtitleEnd: 2.3,
   tapStart: 2.5,
+};
+
+/** 模式卡片布局参数 */
+const CARD_LAYOUT = {
+  height: 72,
+  gap: 10,
+  paddingX: 28,
+  radius: 12,
+  bgColor: 'rgba(245,240,232,0.6)',
+  borderColor: 'rgba(26,26,26,0.12)',
+  activeBorderColor: 'rgba(196,149,58,0.6)',
+  activeBgColor: 'rgba(245,240,232,0.85)',
 };
 
 export class MenuScene extends Scene {
@@ -87,6 +103,27 @@ export class MenuScene extends Scene {
 
     // ─── 宣纸纹理 ───
     this._generatePaperTexture();
+
+    // ─── 模式选择状态 ───
+    /** 是否显示模式选择面板 */
+    this._showModeSelect = false;
+    /** 面板淡入进度 */
+    this._panelAlpha = 0;
+    /** 选中的模式ID */
+    this._selectedMode = null;
+    /** 卡片点击动画 */
+    this._cardTapAnim = null;
+
+    // ─── 画卷档案按钮 ───
+    this._archiveBtnArea = null;
+    this._showArchivePanel = false;
+
+    // ─── 跨局长卷（菜单底部展示） ───
+    this._totalScroll = new InkScroll();
+    const totalSegments = store.getTotalScrollSegments();
+    if (totalSegments.length > 0) {
+      this._totalScroll.setTotalData(totalSegments);
+    }
   }
 
   /**
@@ -116,23 +153,48 @@ export class MenuScene extends Scene {
     // ─── 墨灵剪影更新 ───
     this._updateSilhouettes(dt);
 
+    // ─── 模式选择面板淡入 ───
+    if (this._showModeSelect && this._panelAlpha < 1) {
+      this._panelAlpha = Math.min(1, this._panelAlpha + dt * 3);
+    }
+
+    // ─── 卡片点击动画 ───
+    if (this._cardTapAnim) {
+      this._cardTapAnim.progress += dt * 4;
+      if (this._cardTapAnim.progress >= 1) {
+        this._cardTapAnim = null;
+      }
+    }
+
     // ─── 汇聚动画更新 ───
     if (this._converging) {
       this._convergeProgress += dt * 2.0;
       if (this._convergeProgress >= 1) {
         this._converging = false;
-        this._switchToPlay();
+        this._switchToMode();
         return;
       }
     }
 
-    // ─── 点击开始（开场序列完成后） ───
+    // ─── 点击事件（开场序列完成后） ───
     if (this._time >= INTRO.tapStart && this.input.justPressed && !this._transitioning && !this._converging) {
-      this._converging = true;
-      this._convergeProgress = 0;
-      this._convergeX = this.input.x;
-      this._convergeY = this.input.y;
+      // 先检查是否点击了画卷档案按钮
+      if (this._archiveBtnArea && this._hitTest(this.input.x, this.input.y, this._archiveBtnArea)) {
+        this._showArchivePanel = !this._showArchivePanel;
+      } else if (this._showArchivePanel) {
+        // 点击面板外部关闭
+        this._showArchivePanel = false;
+      } else if (this._showModeSelect) {
+        // 检测模式卡片点击
+        this._handleCardClick(this.input.x, this.input.y);
+      } else {
+        // 第一次点击：显示模式选择面板
+        this._showModeSelect = true;
+      }
     }
+
+    // ─── 长卷更新 ───
+    this._totalScroll.update(dt);
   }
 
   /**
@@ -206,14 +268,72 @@ export class MenuScene extends Scene {
   }
 
   /**
-   * 切换到PlayScene
+   * 处理模式卡片点击
    */
-  _switchToPlay() {
+  _handleCardClick(x, y) {
+    const modes = config.modeConfig.modes;
+    const startY = this._getModePanelStartY();
+
+    for (let i = 0; i < modes.length; i++) {
+      const cardY = startY + i * (CARD_LAYOUT.height + CARD_LAYOUT.gap);
+      const cardX = CARD_LAYOUT.paddingX;
+      const cardW = this.width - CARD_LAYOUT.paddingX * 2;
+
+      if (x >= cardX && x <= cardX + cardW && y >= cardY && y <= cardY + CARD_LAYOUT.height) {
+        this._selectedMode = modes[i].id;
+        this._cardTapAnim = { index: i, progress: 0 };
+
+        // 触发汇聚动画然后切换
+        this._converging = true;
+        this._convergeProgress = 0;
+        this._convergeX = x;
+        this._convergeY = y;
+        break;
+      }
+    }
+  }
+
+  /**
+   * 获取模式面板起始Y坐标
+   */
+  _getModePanelStartY() {
+    const modes = config.modeConfig.modes;
+    const totalH = modes.length * CARD_LAYOUT.height + (modes.length - 1) * CARD_LAYOUT.gap;
+    return this.height * 0.42 - totalH / 2 + totalH / 2 + 30;
+  }
+
+  /**
+   * 根据选择的模式切换到对应场景
+   */
+  _switchToMode() {
     if (this._transitioning) return;
     this._transitioning = true;
-    import('./PlayScene.js').then(({ PlayScene }) => {
-      this.game.sceneManager.change(PlayScene);
-    });
+
+    const mode = this._selectedMode || 'free';
+
+    switch (mode) {
+      case 'fixed':
+        import('./FixedPlayScene.js').then(({ FixedPlayScene }) => {
+          this.game.sceneManager.change(FixedPlayScene);
+        });
+        break;
+      case 'challenge':
+        import('./ChallengeScene.js').then(({ ChallengeScene }) => {
+          this.game.sceneManager.change(ChallengeScene);
+        });
+        break;
+      case 'zen':
+        import('./ZenScene.js').then(({ ZenScene }) => {
+          this.game.sceneManager.change(ZenScene);
+        });
+        break;
+      case 'free':
+      default:
+        import('./PlayScene.js').then(({ PlayScene }) => {
+          this.game.sceneManager.change(PlayScene);
+        });
+        break;
+    }
   }
 
   render(ctx) {
@@ -252,21 +372,41 @@ export class MenuScene extends Scene {
       ctx.restore();
     }
 
-    // 7. "点此落笔" 提示（带呼吸闪烁）
-    if (this._tapAlpha > 0) {
+    // 7. "选择你的墨路" 提示（带呼吸闪烁，未显示模式面板时）
+    if (this._tapAlpha > 0 && !this._showModeSelect) {
       const blink = 0.4 + Math.sin(this._time * 2.5) * 0.2;
       ctx.save();
       ctx.globalAlpha = this._tapAlpha * blink;
       ctx.fillStyle = 'rgba(26,26,26,0.6)';
       ctx.font = '16px serif';
       ctx.textAlign = 'center';
-      ctx.fillText('点此落笔', width / 2, height * 0.6);
+      ctx.fillText('点此落笔', width / 2, height * 0.55);
       ctx.restore();
     }
 
-    // 8. 汇聚效果（点击后的场景切换动画）
+    // 8. 模式选择面板
+    if (this._showModeSelect) {
+      this._renderModeSelect(ctx, width, height);
+    }
+
+    // 9. 汇聚效果（点击后的场景切换动画）
     if (this._converging) {
       this._renderConverge(ctx);
+    }
+
+    // 10. 画卷档案按钮（开场完成后显示）
+    if (this._tapAlpha > 0 && !this._converging) {
+      this._renderArchiveButton(ctx, width, height);
+    }
+
+    // 11. 跨局墨脉长卷（菜单底部）
+    if (this._subtitleAlpha > 0.5 && this._totalScroll._segments.length > 0 && !this._converging) {
+      this._renderTotalScroll(ctx, width, height);
+    }
+
+    // 12. 存档面板（点击按钮后弹出）
+    if (this._showArchivePanel) {
+      this._renderArchivePanel(ctx, width, height);
     }
   }
 
@@ -389,6 +529,101 @@ export class MenuScene extends Scene {
   }
 
   /**
+   * 渲染模式选择面板
+   */
+  _renderModeSelect(ctx, width, height) {
+    ctx.save();
+    ctx.globalAlpha = this._panelAlpha;
+
+    const modes = config.modeConfig.modes;
+    const startY = this._getModePanelStartY();
+
+    // ─── 面板标题 ───
+    ctx.fillStyle = 'rgba(26,26,26,0.6)';
+    ctx.font = '14px serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('选择你的墨路', width / 2, startY - 16);
+
+    // ─── 渲染每个模式卡片 ───
+    for (let i = 0; i < modes.length; i++) {
+      const mode = modes[i];
+      const cardY = startY + i * (CARD_LAYOUT.height + CARD_LAYOUT.gap);
+      const cardX = CARD_LAYOUT.paddingX;
+      const cardW = width - CARD_LAYOUT.paddingX * 2;
+      const cardH = CARD_LAYOUT.height;
+
+      const isSelected = this._selectedMode === mode.id;
+      const isTapping = this._cardTapAnim && this._cardTapAnim.index === i;
+
+      // 点击缩放效果
+      let scale = 1;
+      if (isTapping) {
+        const p = this._cardTapAnim.progress;
+        scale = p < 0.3 ? 1 - p * 0.1 : 0.97 + (p - 0.3) * 0.03 / 0.7;
+      }
+
+      ctx.save();
+      if (scale < 1) {
+        const cardCX = cardX + cardW / 2;
+        const cardCY = cardY + cardH / 2;
+        ctx.translate(cardCX, cardCY);
+        ctx.scale(scale, scale);
+        ctx.translate(-cardCX, -cardCY);
+      }
+
+      // 卡片背景
+      ctx.fillStyle = isSelected ? CARD_LAYOUT.activeBgColor : CARD_LAYOUT.bgColor;
+      ctx.beginPath();
+      this._roundedRect(ctx, cardX, cardY, cardW, cardH, CARD_LAYOUT.radius);
+      ctx.fill();
+
+      // 卡片边框
+      ctx.strokeStyle = isSelected ? CARD_LAYOUT.activeBorderColor : CARD_LAYOUT.borderColor;
+      ctx.lineWidth = isSelected ? 2 : 1;
+      ctx.beginPath();
+      this._roundedRect(ctx, cardX, cardY, cardW, cardH, CARD_LAYOUT.radius);
+      ctx.stroke();
+
+      // 图标
+      ctx.fillStyle = 'rgba(26,26,26,0.7)';
+      ctx.font = '24px serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(mode.icon, cardX + 32, cardY + cardH / 2);
+
+      // 模式名称
+      ctx.fillStyle = 'rgba(26,26,26,0.85)';
+      ctx.font = 'bold 15px serif';
+      ctx.textAlign = 'left';
+      ctx.fillText(mode.name, cardX + 58, cardY + cardH / 2 - 10);
+
+      // 模式描述
+      ctx.fillStyle = 'rgba(26,26,26,0.45)';
+      ctx.font = '11px serif';
+      ctx.fillText(mode.desc, cardX + 58, cardY + cardH / 2 + 12);
+
+      ctx.restore();
+    }
+
+    ctx.restore();
+  }
+
+  /**
+   * 绘制圆角矩形路径
+   */
+  _roundedRect(ctx, x, y, w, h, r) {
+    r = Math.min(r, w / 2, h / 2);
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.arcTo(x + w, y, x + w, y + r, r);
+    ctx.arcTo(x + w, y + h, x + w - r, y + h, r);
+    ctx.lineTo(x + r, y + h);
+    ctx.arcTo(x, y + h, x, y + h - r, r);
+    ctx.arcTo(x, y, x + r, y, r);
+    ctx.closePath();
+  }
+
+  /**
    * 渲染点击汇聚效果
    */
   _renderConverge(ctx) {
@@ -411,6 +646,173 @@ export class MenuScene extends Scene {
     ctx.fill();
 
     ctx.restore();
+  }
+
+  /**
+   * 渲染画卷档案按钮（最小化按钮，右下角）
+   */
+  _renderArchiveButton(ctx, width, height) {
+    const btnW = 72;
+    const btnH = 26;
+    const btnX = width - btnW - 12;
+    const btnY = height - btnH - 16;
+    const btnR = 13;
+
+    this._archiveBtnArea = { x: btnX, y: btnY, w: btnW, h: btnH };
+
+    ctx.save();
+    ctx.globalAlpha = 0.5 + Math.sin(this._time * 1.5) * 0.1;
+
+    ctx.fillStyle = 'rgba(26,26,26,0.15)';
+    ctx.beginPath();
+    ctx.moveTo(btnX + btnR, btnY);
+    ctx.lineTo(btnX + btnW - btnR, btnY);
+    ctx.arcTo(btnX + btnW, btnY, btnX + btnW, btnY + btnR, btnR);
+    ctx.arcTo(btnX + btnW, btnY + btnH, btnX + btnW - btnR, btnY + btnH, btnR);
+    ctx.lineTo(btnX + btnR, btnY + btnH);
+    ctx.arcTo(btnX, btnY + btnH, btnX, btnY + btnR, btnR);
+    ctx.arcTo(btnX, btnY, btnX + btnR, btnY, btnR);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = 'rgba(26,26,26,0.5)';
+    ctx.font = '11px serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('画卷档案', btnX + btnW / 2, btnY + btnH / 2);
+
+    ctx.restore();
+  }
+
+  /**
+   * 渲染跨局墨脉长卷（菜单底部一行）
+   */
+  _renderTotalScroll(ctx, width, height) {
+    const scrollAlpha = Math.min((this._subtitleAlpha - 0.5) * 2, 1) * 0.6;
+    if (scrollAlpha <= 0) return;
+
+    ctx.save();
+    ctx.globalAlpha = scrollAlpha;
+
+    // 标签
+    ctx.fillStyle = 'rgba(26,26,26,0.35)';
+    ctx.font = '9px serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('墨脉旅程', width / 2, height * 0.68);
+
+    // 长卷
+    const scrollW = width * 0.72;
+    const scrollX = (width - scrollW) / 2;
+    const scrollY = height * 0.70;
+    this._totalScroll.render(ctx, scrollX, scrollY, scrollW, scrollAlpha);
+
+    ctx.restore();
+  }
+
+  /**
+   * 渲染存档面板（简单卡片列表）
+   */
+  _renderArchivePanel(ctx, width, height) {
+    ctx.save();
+
+    // 半透明遮罩
+    ctx.fillStyle = 'rgba(245,240,232,0.85)';
+    ctx.fillRect(0, 0, width, height);
+
+    // 面板标题
+    ctx.fillStyle = 'rgba(26,26,26,0.85)';
+    ctx.font = 'bold 20px serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('画卷档案', width / 2, height * 0.10);
+
+    // 关闭提示
+    ctx.fillStyle = 'rgba(26,26,26,0.4)';
+    ctx.font = '12px serif';
+    ctx.fillText('点击空白处关闭', width / 2, height * 0.16);
+
+    const saves = SaveManager.listSaves();
+    const cardH = 70;
+    const cardW = width * 0.78;
+    const cardX = (width - cardW) / 2;
+    const startY = height * 0.22;
+    const gap = 10;
+
+    if (saves.length === 0) {
+      ctx.fillStyle = 'rgba(26,26,26,0.4)';
+      ctx.font = '14px serif';
+      ctx.fillText('尚无存档', width / 2, height * 0.35);
+      ctx.font = '11px serif';
+      ctx.fillText('完成第一局后自动保存', width / 2, height * 0.40);
+    } else {
+      for (let i = 0; i < saves.length; i++) {
+        const save = saves[i];
+        const summary = SaveManager.getSaveSummary(save);
+        const cy = startY + i * (cardH + gap);
+
+        // 卡片背景
+        ctx.fillStyle = 'rgba(26,26,26,0.04)';
+        ctx.beginPath();
+        const r = 10;
+        ctx.moveTo(cardX + r, cy);
+        ctx.lineTo(cardX + cardW - r, cy);
+        ctx.arcTo(cardX + cardW, cy, cardX + cardW, cy + r, r);
+        ctx.arcTo(cardX + cardW, cy + cardH, cardX + cardW - r, cy + cardH, r);
+        ctx.lineTo(cardX + r, cy + cardH);
+        ctx.arcTo(cardX, cy + cardH, cardX, cy + cardH - r, r);
+        ctx.arcTo(cardX, cy, cardX + r, cy, r);
+        ctx.closePath();
+        ctx.fill();
+
+        // 存档名称
+        ctx.fillStyle = 'rgba(26,26,26,0.8)';
+        ctx.font = 'bold 14px serif';
+        ctx.textAlign = 'left';
+        ctx.fillText(summary.name, cardX + 14, cy + 20);
+
+        // 统计信息
+        ctx.fillStyle = 'rgba(26,26,26,0.5)';
+        ctx.font = '10px serif';
+        ctx.fillText(
+          `${summary.gamesPlayed}局 · ${summary.spiritCount}灵 · ${SaveManager.formatTime(summary.lastPlayed)}`,
+          cardX + 14, cy + 40
+        );
+
+        // 评级标记
+        if (summary.sGradeCount > 0) {
+          ctx.fillStyle = 'rgba(255,215,0,0.7)';
+          ctx.font = '10px serif';
+          ctx.textAlign = 'right';
+          ctx.fillText(`S×${summary.sGradeCount}`, cardX + cardW - 14, cy + 20);
+        }
+
+        // 图鉴进度
+        ctx.fillStyle = 'rgba(26,26,26,0.4)';
+        ctx.font = '10px serif';
+        ctx.textAlign = 'right';
+        ctx.fillText(`${summary.discoveredCount}/15`, cardX + cardW - 14, cy + 40);
+
+        // 墨灵进度条
+        const barW = cardW - 28;
+        const barH = 3;
+        const barX = cardX + 14;
+        const barY = cy + cardH - 14;
+        ctx.fillStyle = 'rgba(26,26,26,0.08)';
+        ctx.fillRect(barX, barY, barW, barH);
+        ctx.fillStyle = 'rgba(196,149,58,0.5)';
+        ctx.fillRect(barX, barY, barW * (summary.discoveredCount / 15), barH);
+      }
+    }
+
+    ctx.restore();
+  }
+
+  /**
+   * 矩形区域点击检测
+   */
+  _hitTest(x, y, area) {
+    return x >= area.x && x <= area.x + area.w &&
+           y >= area.y && y <= area.y + area.h;
   }
 
   /**
@@ -463,5 +865,9 @@ export class MenuScene extends Scene {
   exit() {
     super.exit();
     this._paperCanvas = null;
+    if (this._totalScroll) {
+      this._totalScroll.clear();
+      this._totalScroll = null;
+    }
   }
 }

@@ -348,6 +348,41 @@ export const NARRATIVE_PROMPTS = {
   molongBorn: '墨龙！千载难逢的奇遇',
 };
 
+/**
+ * 里程碑常量表——所有里程碑定义集中管理
+ * 每个里程碑有唯一id、触发类型、阈值和叙事文字
+ * type: 'spiritCount'(累计墨灵数) | 'fusionCount'(融合次数) | 'spiritFirst'(首次发现某墨灵)
+ *       | 'rarityFirst'(首次生成某稀有度) | 'inkUnlock'(墨色解锁) | 'special'(特殊条件)
+ */
+export const MILESTONES = [
+  // ─── 累计墨灵数量里程碑 ───
+  { id: 'spirit_1', type: 'spiritCount', threshold: 1, text: '第一只墨灵从墨迹中苏醒', level: '首次' },
+  { id: 'spirit_3', type: 'spiritCount', threshold: 3, text: '墨灵渐成气候，你的笔触已有了灵性', level: '小事' },
+  { id: 'spirit_10', type: 'spiritCount', threshold: 10, text: '十灵齐聚，墨脉在你的笔下流淌', level: '小事' },
+  { id: 'spirit_25', type: 'spiritCount', threshold: 25, text: '你的笔已能唤醒远方的墨灵', level: '中事' },
+  { id: 'spirit_50', type: 'spiritCount', threshold: 50, text: '墨脉如河，灵气涌动不息', level: '中事' },
+  { id: 'spirit_100', type: 'spiritCount', threshold: 100, text: '百灵齐聚，宣纸已成一方墨境', level: '大事' },
+  { id: 'spirit_500', type: 'spiritCount', threshold: 500, text: '五百灵聚，你的名字已传入墨脉传说', level: '大事' },
+  { id: 'spirit_1000', type: 'spiritCount', threshold: 1000, text: '千灵万化，你已是传说中的墨师', level: '传说' },
+  { id: 'spirit_5000', type: 'spiritCount', threshold: 5000, text: '五千灵归一，天地间的墨灵都知晓你的名号', level: '传说' },
+
+  // ─── 融合次数里程碑 ───
+  { id: 'fusion_1', type: 'fusionCount', threshold: 1, text: '两灵相融，新灵诞生', level: '首次' },
+  { id: 'fusion_10', type: 'fusionCount', threshold: 10, text: '你已掌握融合之道', level: '中事' },
+  { id: 'fusion_50', type: 'fusionCount', threshold: 50, text: '融合大师，百灵合一', level: '大事' },
+
+  // ─── 稀有度首次里程碑 ───
+  { id: 'rarity_2', type: 'rarityFirst', rarity: 2, text: '你首次唤醒了★★墨灵', level: '小事' },
+  { id: 'rarity_3', type: 'rarityFirst', rarity: 3, text: '你首次唤醒了★★★墨灵', level: '大事' },
+  { id: 'rarity_4', type: 'rarityFirst', rarity: 4, text: '墨龙现世！传说中的★★★★墨灵', level: '传说' },
+
+  // ─── 特殊里程碑 ───
+  { id: 'molong_10', type: 'special', text: '十龙聚首，千年难遇的奇景', level: '传说' },
+  { id: 'sGradeSingle', type: 'special', text: '一局封神，墨脉贯通', level: '大事' },
+  { id: 'sGradeTriple', type: 'special', text: '墨神降临，三度化境大成', level: '传说' },
+  { id: 'allSpirits', type: 'special', text: '万灵归位，你是真正的墨脉之主', level: '传说' },
+];
+
 /** 渐进揭示阶段枚举 */
 export const REVEAL_STAGES = {
   /** 沉浸阶段——只有宣纸+引导文字 */

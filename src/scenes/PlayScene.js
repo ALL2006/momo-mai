@@ -12,7 +12,7 @@
 
 import { Scene } from '../core/Scene.js';
 import { config } from '../config.js';
-import { INK_TYPES, INK_CONFIG, SPIRIT_CONFIG, SPIRIT_TYPES, EVENTS, NARRATIVE_PROMPTS, REVEAL_STAGES } from '../constants.js';
+import { INK_TYPES, INK_CONFIG, SPIRIT_CONFIG, SPIRIT_TYPES, EVENTS, NARRATIVE_PROMPTS, REVEAL_STAGES, MILESTONES } from '../constants.js';
 import { eventBus } from '../eventBus.js';
 import { store } from '../store.js';
 import { Camera } from '../core/Camera.js';
@@ -135,6 +135,11 @@ export class PlayScene extends Scene {
     this._spiritBornCount = 0;
     /** 已触发过的墨灵数量叙事阈值 */
     this._narratedSpiritCounts = new Set();
+    /** 本局融合次数 */
+    this._fusionCount = 0;
+
+    // ─── 清空本局里程碑记录（新局开始） ───
+    store.clearSessionMilestones();
 
     // ─── 性能优化 ───
     this._strokeCache = null;
@@ -145,7 +150,7 @@ export class PlayScene extends Scene {
 
     // ─── 事件监听 ───
 
-    // 回路检测——光晕+气流+墨灵诞生+粒子+音效+统计+墨量回收+叙事
+    // 回路检测——光晕+气流+墨灵诞生+粒子+音效+统计+墨量回收+叙事+里程碑+长卷
     this._unsubLoop = eventBus.on(EVENTS.LOOP_DETECTED, (data) => {
       this._loopCount++;
       this._spiritBornCount++;
@@ -213,6 +218,18 @@ export class PlayScene extends Scene {
       if (bornType === SPIRIT_TYPES.MOLONG) {
         this._narrative.trigger(NARRATIVE_PROMPTS.molongBorn, INK_TYPES.JIN, this._time, 0.5);
       }
+
+      // ─── 长卷数据写入 ───
+      store.addScrollSegment({
+        type: 'spirit',
+        inkType: this._inkType,
+        spiritType: bornType,
+        rarity,
+        position: { x: cx, y: cy },
+      });
+
+      // ─── 里程碑检查（本局墨灵数+跨局墨灵数+稀有度） ───
+      this._checkPlayMilestones(bornType, rarity);
     });
 
     // 图鉴按钮事件
@@ -231,7 +248,7 @@ export class PlayScene extends Scene {
       });
     });
 
-    // 墨灵融合事件——加分+粒子+飘字+墨量回收+叙事
+    // 墨灵融合事件——加分+粒子+飘字+墨量回收+叙事+里程碑+长卷
     this._unsubFusion = eventBus.on(EVENTS.SPIRIT_FUSION, (data) => {
       const fusionPoints = config.scoring.fusionBonus;
       store.addScore(fusionPoints);
@@ -246,6 +263,28 @@ export class PlayScene extends Scene {
         this._firstFusionTriggered = true;
         this._narrative.trigger(NARRATIVE_PROMPTS.firstFusion, data.inkType, this._time, 0.3);
         store.markNarrativeDone('firstFusionEver');
+      }
+
+      // ─── 跨局融合计数 ───
+      store.addFusionCountTotal(1);
+      this._fusionCount = (this._fusionCount || 0) + 1;
+
+      // ─── 长卷数据写入 ───
+      store.addScrollSegment({
+        type: 'fusion',
+        inkType: data.inkType || this._inkType,
+        position: { x: data.x, y: data.y },
+      });
+
+      // ─── 融合里程碑检查 ───
+      const totalFusions = store.getNarrative('fusionCountTotal') || 0;
+      for (const m of MILESTONES) {
+        if (m.type === 'fusionCount' && totalFusions >= m.threshold) {
+          if (store.checkAndRecordMilestone(m.id, m.text)) {
+            store.markSessionMilestone(m.id);
+            this._narrative.trigger('✦ ' + m.text, data.inkType || this._inkType, this._time, 0.3);
+          }
+        }
       }
     });
 
@@ -615,6 +654,54 @@ export class PlayScene extends Scene {
   }
 
   // ──────────────────────────────────────────
+  //  里程碑检查
+  // ──────────────────────────────────────────
+
+  /**
+   * 每次回路闭合后检查里程碑
+   * @param {string} spiritType - 诞生的墨灵类型
+   * @param {number} rarity - 稀有度
+   */
+  _checkPlayMilestones(spiritType, rarity) {
+    // 跨局累计墨灵数
+    const totalSpirits = store.getNarrative('totalSpiritCount') || 0;
+
+    // ─── 墨灵数量里程碑 ───
+    for (const m of MILESTONES) {
+      if (m.type === 'spiritCount' && totalSpirits >= m.threshold) {
+        if (store.checkAndRecordMilestone(m.id, m.text)) {
+          store.markSessionMilestone(m.id);
+          this._narrative.trigger('✦ ' + m.text, this._inkType, this._time, 0.3);
+        }
+      }
+    }
+
+    // ─── 稀有度首次里程碑 ───
+    if (rarity >= 2) {
+      store.updateMaxRarity(rarity);
+      for (const m of MILESTONES) {
+        if (m.type === 'rarityFirst' && m.rarity === rarity) {
+          if (store.checkAndRecordMilestone(m.id, m.text)) {
+            store.markSessionMilestone(m.id);
+            this._narrative.trigger('✦ ' + m.text, this._inkType, this._time, 0.5);
+          }
+        }
+      }
+    }
+
+    // ─── 墨龙特殊里程碑（累计10只） ───
+    if (spiritType === SPIRIT_TYPES.MOLONG) {
+      const perCounts = store.getNarrative('perSpiritCounts') || {};
+      if ((perCounts.molong || 0) >= 10) {
+        if (store.checkAndRecordMilestone('molong_10', '十龙聚首，千年难遇的奇景')) {
+          store.markSessionMilestone('molong_10');
+          this._narrative.trigger('✦ 十龙聚首，千年难遇的奇景', INK_TYPES.JIN, this._time, 0.5);
+        }
+      }
+    }
+  }
+
+  // ──────────────────────────────────────────
   //  场景流转
   // ──────────────────────────────────────────
 
@@ -626,6 +713,7 @@ export class PlayScene extends Scene {
       spiritCount: this._spiritMgr.getSpiritCount(),
       strokeCount: this._strokeCount,
       loopCount: this._loopCount,
+      fusionCount: this._fusionCount || 0,
       inkDistribution: this._spiritMgr.getInkDistribution(),
       spiritTypeDistribution: this._spiritMgr.getSpiritTypeDistribution(),
       discoveredTypes: this._spiritMgr.getDiscoveredTypes(),

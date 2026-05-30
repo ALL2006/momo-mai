@@ -434,6 +434,66 @@ export const config = {
     ],
   },
 
+  /** 多模式参数 */
+  modeConfig: {
+    /** 模式定义 */
+    modes: [
+      {
+        id: 'free',
+        name: '自在墨绘',
+        desc: '无限画布，随心而画',
+        icon: '🌊',
+      },
+      {
+        id: 'fixed',
+        name: '定纸修行',
+        desc: '有限画布，笔墨珍贵',
+        icon: '📜',
+      },
+      {
+        id: 'challenge',
+        name: '墨灵祈唤',
+        desc: '目标驱动，召唤墨灵',
+        icon: '🎯',
+      },
+      {
+        id: 'zen',
+        name: '禅墨',
+        desc: '无拘无束，纯粹体验',
+        icon: '☸',
+      },
+    ],
+    /** 定纸修行模式参数 */
+    fixed: {
+      /** 画布固定尺寸（逻辑像素） */
+      canvasWidth: 375,
+      canvasHeight: 500,
+      /** 起始墨量比例（相对于默认maxInk） */
+      inkRatio: 0.5,
+      /** 墨灵栖息地高度（px） */
+      habitatHeight: 120,
+      /** 栖息地背景色 */
+      habitatBg: 'rgba(26,26,26,0.06)',
+    },
+    /** 墨灵祈唤模式参数 */
+    challenge: {
+      /** 画布固定尺寸 */
+      canvasWidth: 375,
+      canvasHeight: 500,
+      /** 起始墨量比例 */
+      inkRatio: 0.6,
+      /** 目标面板高度（px） */
+      panelHeight: 70,
+      /** 目标面板背景色 */
+      panelBg: 'rgba(30,28,25,0.85)',
+    },
+    /** 禅墨模式参数 */
+    zen: {
+      /** 墨灵永不消失 */
+      spiritImmortal: true,
+    },
+  },
+
   /** 融合参数 */
   fusion: {
     /** 融合触发距离（px，两墨灵中心距离小于此值时触发） */

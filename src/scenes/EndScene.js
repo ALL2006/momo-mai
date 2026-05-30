@@ -3,13 +3,15 @@
  * @description 结算场景——深度重设计版：
  *              分阶段揭示（时间线驱动，逐一展开）
  *              ① 墨滴评级动画（墨滴落下→晕开→形成等级字母）
- *              ② 墨脉画卷（本局画作缩略图）
+ *              ② 墨脉长卷（本局操作可视化画卷展开）
  *              ③ 墨灵合影（收集到的墨灵展示，卡牌收集满足感）
  *              ④ 统计数据（逐项滑入）
- *              ⑤ 成就徽章（首次获得时标注）
- *              ⑥ 「再画一幅」按钮
+ *              ⑤ 里程碑成就（✦本局新达成的叙事里程碑）
+ *              ⑥ 成就徽章
+ *              ⑦ 境界提升提示
+ *              ⑧ 自动保存+「再画一幅」按钮
  * @exports EndScene
- * @dependencies Scene, store, config, constants
+ * @dependencies Scene, store, config, constants, InkScroll, SaveManager
  * @status complete
  */
 
@@ -17,6 +19,8 @@ import { Scene } from '../core/Scene.js';
 import { store } from '../store.js';
 import { config } from '../config.js';
 import { SPIRIT_CONFIG, SPIRIT_ORDER, SPIRIT_TYPES } from '../constants.js';
+import { InkScroll } from '../effects/InkScroll.js';
+import { SaveManager } from '../systems/SaveManager.js';
 
 /** 淡入动画速度（透明度/秒） */
 const FADE_SPEED = 1.8;
@@ -27,12 +31,15 @@ const TIMELINE = {
   rating: 0.6,       // 评级动画开始
   ratingEnd: 2.0,    // 评级动画结束
   scoreReveal: 2.2,  // 分数显示
-  paintingSlide: 2.6, // 画卷滑入
-  statsStart: 3.0,   // 统计数据逐项出现
-  statsInterval: 0.15, // 每项间隔
-  achievements: 4.0, // 成就弹出
-  realmUp: 4.1,     // 境界提升提示（如有）
-  button: 4.5,       // 按钮出现
+  scrollReveal: 2.4, // 墨脉长卷展开
+  paintingSlide: 2.8, // 墨灵合影滑入
+  statsStart: 3.2,   // 统计数据逐项出现
+  statsInterval: 0.12, // 每项间隔
+  milestones: 4.0,   // 里程碑成就弹出
+  achievements: 4.2, // 成就徽章
+  realmUp: 4.3,      // 境界提升提示（如有）
+  autoSave: 4.4,     // 自动保存提示
+  button: 4.6,       // 按钮出现
 };
 
 /** 结算场景文案（根据评级变化） */
@@ -68,12 +75,15 @@ export class EndScene extends Scene {
     this._alpha = 0;
     /** 是否正在切换场景（防止重复触发） */
     this._transitioning = false;
+    /** 是否已完成自动保存 */
+    this._autoSaved = false;
 
     /** 统计数据（从 store 读取） */
     this._stats = store.get('stats') || {
       spiritCount: 0,
       strokeCount: 0,
       loopCount: 0,
+      fusionCount: 0,
       duration: 0,
       discoveredTypes: [],
       spiritTypeDistribution: {},
@@ -107,13 +117,26 @@ export class EndScene extends Scene {
     /** 评级动画：字母出现进度 */
     this._ratingLetterAlpha = 0;
 
-    // 生成暗色宣纸纹理（离屏Canvas，一次性生成）
-    this._generateDarkPaper();
+    // ─── 墨脉长卷 ───
+    this._inkScroll = new InkScroll();
+    const scrollSegments = store.getCurrentScrollSegments();
+    if (scrollSegments.length > 0) {
+      this._inkScroll.setData(scrollSegments, this._rating.grade);
+    }
 
     // ─── 叙事进度提交 ───
-    // 累加总分 + 局数 + 累计墨灵 + 检测境界提升（必须在 enter 时调用，确保跨局数据持久化）
-    this._realmUpResult = store.commitNarrativeProgress(this._stats.spiritCount || 0);
+    // 累加总分 + 局数 + 累计墨灵 + 检测境界提升 + 里程碑（必须在 enter 时调用）
+    this._progressResult = store.commitNarrativeProgress(
+      this._stats.spiritCount || 0,
+      this._stats.spiritTypeDistribution || {},
+      this._stats.discoveredTypes || []
+    );
+    this._realmUpResult = this._progressResult;
+    this._newMilestones = this._progressResult.newMilestones || [];
     this._realmName = store.getInkRealm().name;
+
+    // 生成暗色宣纸纹理（离屏Canvas，一次性生成）
+    this._generateDarkPaper();
   }
 
   /**
@@ -146,6 +169,15 @@ export class EndScene extends Scene {
     // 评级动画更新
     this._updateRatingAnimation(dt);
 
+    // 长卷展开动画
+    this._inkScroll.update(dt);
+
+    // 自动保存（时间线到达时执行一次）
+    if (this._time >= TIMELINE.autoSave && !this._autoSaved) {
+      this._autoSaved = true;
+      this._doAutoSave();
+    }
+
     // 按钮点击检测（按钮出现后才允许交互）
     if (this._time >= TIMELINE.button && this.input.justPressed && !this._transitioning && this._alpha >= 0.8) {
       if (this._btnArea && this._hitTest(this.input.x, this.input.y, this._btnArea)) {
@@ -155,6 +187,16 @@ export class EndScene extends Scene {
           this.game.sceneManager.change(PlayScene);
         });
       }
+    }
+  }
+
+  /**
+   * 自动保存到活动存档
+   */
+  _doAutoSave() {
+    const activeId = store.get('activeSaveId');
+    if (activeId) {
+      SaveManager.saveToActiveSlot();
     }
   }
 
@@ -222,27 +264,42 @@ export class EndScene extends Scene {
       this._renderScoreAndTitle(ctx, width, height, cfg);
     }
 
-    // ─── 5. 墨灵合影 ───
+    // ─── 5. 墨脉长卷 ───
+    if (t >= TIMELINE.scrollReveal && this._inkScroll._segments.length > 0) {
+      this._renderInkScroll(ctx, width, height, cfg);
+    }
+
+    // ─── 6. 墨灵合影 ───
     if (t >= TIMELINE.paintingSlide) {
       this._renderSpiritLineup(ctx, width, height, cfg);
     }
 
-    // ─── 6. 统计数据 ───
+    // ─── 7. 统计数据 ───
     if (t >= TIMELINE.statsStart) {
       this._renderStats(ctx, width, height, cfg);
     }
 
-    // ─── 7. 成就徽章 ───
+    // ─── 8. 里程碑成就 ───
+    if (t >= TIMELINE.milestones && this._newMilestones.length > 0) {
+      this._renderMilestones(ctx, width, height, cfg);
+    }
+
+    // ─── 9. 成就徽章 ───
     if (t >= TIMELINE.achievements && this._achievements.length > 0) {
       this._renderAchievements(ctx, width, height, cfg);
     }
 
-    // ─── 7½. 境界提升提示（跨局叙事） ───
+    // ─── 10. 境界提升提示（跨局叙事） ───
     if (t >= TIMELINE.realmUp && this._realmUpResult && this._realmUpResult.realmUp) {
       this._renderRealmUp(ctx, width, height, cfg);
     }
 
-    // ─── 8. 「再画一幅」按钮 ───
+    // ─── 11. 自动保存提示 ───
+    if (t >= TIMELINE.autoSave && this._autoSaved) {
+      this._renderAutoSaveHint(ctx, width, height, cfg);
+    }
+
+    // ─── 12. 「再画一幅」按钮 ───
     if (t >= TIMELINE.button) {
       this._renderReplayButton(ctx, width, height, cfg);
     }
@@ -337,11 +394,41 @@ export class EndScene extends Scene {
   }
 
   /**
+   * 渲染墨脉长卷——从右向左展开的视觉画卷
+   */
+  _renderInkScroll(ctx, width, height, cfg) {
+    const revealAlpha = Math.min((this._time - TIMELINE.scrollReveal) / 0.6, 1);
+
+    ctx.save();
+    ctx.globalAlpha = this._alpha * revealAlpha;
+
+    // 长卷标签
+    ctx.fillStyle = cfg.statsColor;
+    ctx.font = '10px serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('— 墨脉长卷 —', width / 2, height * 0.20);
+
+    // 渲染长卷
+    const scrollW = width * 0.82;
+    const scrollX = (width - scrollW) / 2;
+    const scrollY = height * 0.22;
+    this._inkScroll.render(ctx, scrollX, scrollY, scrollW, this._alpha * revealAlpha);
+
+    // 评级标注（长卷下方）
+    ctx.fillStyle = 'rgba(196,149,58,0.6)';
+    ctx.font = '11px serif';
+    ctx.textAlign = 'right';
+    ctx.fillText(`${this._rating.grade}级`, scrollX + scrollW, scrollY + 48);
+
+    ctx.restore();
+  }
+
+  /**
    * 渲染墨灵合影——排成一排的墨灵展示
    */
   _renderSpiritLineup(ctx, width, height, cfg) {
     const revealAlpha = Math.min((this._time - TIMELINE.paintingSlide) / 0.5, 1);
-    const lineY = height * 0.24;
+    const lineY = height * 0.32;
     const spiritR = 10;
     const spacing = 22;
     const totalW = SPIRIT_ORDER.length * spacing;
@@ -426,12 +513,13 @@ export class EndScene extends Scene {
       { label: '墨灵', value: `${this._stats.spiritCount || 0}`, icon: '✦' },
       { label: '笔画', value: `${this._stats.strokeCount || 0}`, icon: '✎' },
       { label: '回路', value: `${this._stats.loopCount || 0}`, icon: '◎' },
+      { label: '融合', value: `${this._stats.fusionCount || 0}`, icon: '◈' },
       { label: '时长', value: this._formatDuration(this._duration), icon: '⏱' },
       { label: '种类', value: `${this._discoveredTypes.length}/15`, icon: '✧' },
     ];
 
-    const statsStartY = height * 0.40;
-    const statsSpacing = 40;
+    const statsStartY = height * 0.43;
+    const statsSpacing = 34;
 
     for (let i = 0; i < statItems.length; i++) {
       const itemTime = TIMELINE.statsStart + i * TIMELINE.statsInterval;
@@ -446,7 +534,7 @@ export class EndScene extends Scene {
 
       // 半透明卡片背景
       const cardW = width * 0.55;
-      const cardH = 32;
+      const cardH = 28;
       const cardX = (width - cardW) / 2 + slideX;
       const cardY = baseY - cardH / 2;
 
@@ -456,25 +544,88 @@ export class EndScene extends Scene {
 
       // 图标
       ctx.fillStyle = 'rgba(255,215,0,0.5)';
-      ctx.font = '13px serif';
+      ctx.font = '12px serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(item.icon, cardX + 22, baseY);
+      ctx.fillText(item.icon, cardX + 20, baseY);
 
       // 标签
       ctx.fillStyle = cfg.statsColor;
-      ctx.font = '12px serif';
+      ctx.font = '11px serif';
       ctx.textAlign = 'left';
-      ctx.fillText(item.label, cardX + 40, baseY);
+      ctx.fillText(item.label, cardX + 36, baseY);
 
       // 数值
       ctx.fillStyle = cfg.statValueColor;
-      ctx.font = 'bold 18px serif';
+      ctx.font = 'bold 16px serif';
       ctx.textAlign = 'right';
-      ctx.fillText(item.value, cardX + cardW - 18, baseY);
+      ctx.fillText(item.value, cardX + cardW - 16, baseY);
 
       ctx.restore();
     }
+  }
+
+  /**
+   * 渲染里程碑成就——✦前缀金色叙事文字
+   */
+  _renderMilestones(ctx, width, height, cfg) {
+    const revealAlpha = Math.min((this._time - TIMELINE.milestones) / 0.5, 1);
+
+    ctx.save();
+    ctx.globalAlpha = this._alpha * revealAlpha;
+
+    const startY = height * 0.72;
+    const spacing = 18;
+
+    // "本局新成就" 标签
+    ctx.fillStyle = 'rgba(196,149,58,0.5)';
+    ctx.font = '10px serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('— 新里程碑 —', width / 2, startY - 8);
+
+    // 最多显示4条里程碑
+    const shown = this._newMilestones.slice(0, 4);
+    for (let i = 0; i < shown.length; i++) {
+      const m = shown[i];
+      const itemTime = TIMELINE.milestones + i * 0.15;
+      if (this._time < itemTime) continue;
+
+      const itemAlpha = Math.min((this._time - itemTime) / 0.3, 1);
+      ctx.save();
+      ctx.globalAlpha = this._alpha * revealAlpha * itemAlpha;
+
+      const y = startY + 6 + i * spacing;
+
+      // 金色✦标记
+      ctx.fillStyle = 'rgba(255,215,0,0.7)';
+      ctx.font = '11px serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('✦', width / 2 - 80, y);
+
+      // 里程碑文字
+      ctx.fillStyle = 'rgba(196,149,58,0.85)';
+      ctx.font = '11px serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(m.text, width / 2, y);
+
+      ctx.restore();
+    }
+
+    // 如果有更多未显示的
+    if (this._newMilestones.length > 4) {
+      const moreAlpha = Math.min((this._time - (TIMELINE.milestones + 4 * 0.15)) / 0.3, 1);
+      if (moreAlpha > 0) {
+        ctx.save();
+        ctx.globalAlpha = this._alpha * revealAlpha * moreAlpha;
+        ctx.fillStyle = 'rgba(196,149,58,0.4)';
+        ctx.font = '10px serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(`...还有 ${this._newMilestones.length - 4} 项`, width / 2, startY + 6 + 4 * spacing);
+        ctx.restore();
+      }
+    }
+
+    ctx.restore();
   }
 
   /**
@@ -486,15 +637,14 @@ export class EndScene extends Scene {
     ctx.save();
     ctx.globalAlpha = this._alpha * revealAlpha;
 
-    const badgeY = height * 0.76;
-    ctx.fillStyle = 'rgba(255,215,0,0.15)';
-    ctx.font = '11px serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
+    // 成就标签位置动态调整：如果有里程碑，往下挪
+    const hasMilestones = this._newMilestones.length > 0;
+    const badgeY = hasMilestones ? height * 0.88 : height * 0.76;
 
-    // 成就标签
     ctx.fillStyle = cfg.statsColor;
     ctx.font = '10px serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
     ctx.fillText('— 成就 —', width / 2, badgeY - 14);
 
     // 成就图标（横排）
@@ -528,7 +678,6 @@ export class EndScene extends Scene {
 
   /**
    * 渲染境界提升提示——金色毛笔字浮现
-   * 仅在跨局叙事中检测到境界提升时显示
    */
   _renderRealmUp(ctx, width, height, cfg) {
     const revealAlpha = Math.min((this._time - TIMELINE.realmUp) / 0.5, 1);
@@ -562,6 +711,26 @@ export class EndScene extends Scene {
     ctx.shadowBlur = 8;
     ctx.fillText(text, width / 2, cy);
 
+    ctx.restore();
+  }
+
+  /**
+   * 渲染自动保存提示
+   */
+  _renderAutoSaveHint(ctx, width, height, cfg) {
+    const revealAlpha = Math.min((this._time - TIMELINE.autoSave) / 0.3, 1);
+    // 短暂显示后淡出
+    const holdEnd = TIMELINE.autoSave + 1.5;
+    const fadeOutAlpha = this._time > holdEnd ? Math.max(0, 1 - (this._time - holdEnd) / 0.5) : 1;
+    const alpha = this._alpha * revealAlpha * fadeOutAlpha;
+    if (alpha <= 0) return;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = 'rgba(245,240,232,0.3)';
+    ctx.font = '10px serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('画卷已自动保存', width / 2, height * 0.92);
     ctx.restore();
   }
 
@@ -683,5 +852,7 @@ export class EndScene extends Scene {
   exit() {
     super.exit();
     this._paperCanvas = null;
+    this._inkScroll.clear();
+    this._inkScroll = null;
   }
 }
