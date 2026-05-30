@@ -443,12 +443,15 @@ export class SpiritManager {
       // 尝试图片渲染，失败则使用fallback
       const img = this._images.get(s.spiritType);
       if (img && img.complete && img.naturalWidth > 0) {
-        // 图片已加载 → 图片渲染
+        // 图片已加载 → 圆形裁剪后渲染，隐藏矩形边框
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(0, 0, renderRadius, 0, Math.PI * 2);
+        ctx.clip();
         ctx.shadowColor = inkConf.glowColor;
         ctx.shadowBlur = glowBlur;
         ctx.drawImage(img, -renderRadius, -renderRadius, renderRadius * 2, renderRadius * 2);
-        ctx.shadowBlur = 0;
-        ctx.shadowColor = 'transparent';
+        ctx.restore();
       } else {
         // 无图片 → fallback形状绘制
         this._drawFallback(ctx, renderRadius, s.spiritType, inkConf, glowBlur);
