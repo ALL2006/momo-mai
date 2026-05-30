@@ -109,13 +109,16 @@ export class SpiritManager {
 
   /**
    * 预加载7张墨灵PNG到缓存
-   * 加载成功后可切换为图片渲染，失败静默降级为代码绘制fallback
+   * 加载成功后自动去除背景（采样四角颜色），只保留墨灵本身
+   * 失败静默降级为代码绘制fallback
    */
   _preloadImages() {
     for (const [type, conf] of Object.entries(SPIRIT_CONFIG)) {
       const img = new Image();
       img.onload = () => {
-        // 加载成功，图片已缓存
+        // 加载成功 → 去背景处理 → 替换为处理后的canvas
+        const processed = this._removeBackground(img);
+        this._images.set(type, processed);
       };
       img.onerror = () => {
         // 静默降级，fallback绘制
@@ -123,6 +126,80 @@ export class SpiritManager {
       img.src = conf.imagePath;
       this._images.set(type, img);
     }
+  }
+
+  /**
+   * 去除图片背景——采样四角像素取平均背景色，将接近背景色的像素设为透明
+   * 返回处理后的Canvas元素（可直接用于drawImage）
+   * @param {HTMLImageElement} img - 原始图片
+   * @returns {HTMLCanvasElement} 去背景后的canvas
+   */
+  _removeBackground(img) {
+    const w = img.naturalWidth;
+    const h = img.naturalHeight;
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(img, 0, 0);
+
+    const imageData = ctx.getImageData(0, 0, w, h);
+    const data = imageData.data;
+
+    // 采样四角5×5区域取平均背景色
+    const bgR = this._sampleCornerAvg(data, w, h, 5, 0);
+    const bgG = this._sampleCornerAvg(data, w, h, 5, 1);
+    const bgB = this._sampleCornerAvg(data, w, h, 5, 2);
+
+    // 色差阈值——距离背景色小于此值的像素变为透明
+    const threshold = 55;
+
+    for (let i = 0; i < data.length; i += 4) {
+      const dr = data[i] - bgR;
+      const dg = data[i + 1] - bgG;
+      const db = data[i + 2] - bgB;
+      const dist = Math.sqrt(dr * dr + dg * dg + db * db);
+
+      if (dist < threshold) {
+        // 完全在背景色范围内 → 全透明
+        data[i + 3] = 0;
+      } else if (dist < threshold * 1.6) {
+        // 过渡区 → 半透明（羽化边缘，避免锯齿）
+        const alpha = Math.min(255, ((dist - threshold) / (threshold * 0.6)) * 255);
+        data[i + 3] = Math.min(data[i + 3], alpha);
+      }
+    }
+
+    ctx.putImageData(imageData, 0, 0);
+    return canvas;
+  }
+
+  /**
+   * 采样图片四角区域的指定通道平均值
+   * @param {Uint8ClampedArray} data - 像素数据
+   * @param {number} w - 图片宽度
+   * @param {number} h - 图片高度
+   * @param {number} size - 采样区域边长（像素）
+   * @param {number} channel - 通道索引（0=R, 1=G, 2=B）
+   * @returns {number} 通道平均值
+   */
+  _sampleCornerAvg(data, w, h, size, channel) {
+    let sum = 0;
+    let count = 0;
+    // 四个角的采样区域
+    const corners = [
+      [0, 0], [w - size, 0], [0, h - size], [w - size, h - size],
+    ];
+    for (const [sx, sy] of corners) {
+      for (let y = sy; y < sy + size; y++) {
+        for (let x = sx; x < sx + size; x++) {
+          const idx = (y * w + x) * 4 + channel;
+          sum += data[idx];
+          count++;
+        }
+      }
+    }
+    return Math.round(sum / count);
   }
 
   /**
