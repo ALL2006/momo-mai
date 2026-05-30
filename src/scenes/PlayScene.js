@@ -41,6 +41,16 @@ const GLOW_MAX_ALPHA = 0.35;
 /** 连接虚线透明度 */
 const CONNECTION_ALPHA = 0.4;
 
+// ─── 笔画缓存世界空间参数 ───
+// 缓存大小为设计稿的3倍，原点偏移1倍，覆盖世界坐标 [-designW, -designH] 到 [2*designW, 2*designH]
+// 这样在 zoom out 到 0.4x 并适度平移后，笔画仍能被缓存完整保留
+const CACHE_SCALE = 3;
+const CACHE_W = Math.ceil(config.canvas.designWidth * CACHE_SCALE);
+const CACHE_H = Math.ceil(config.canvas.designHeight * CACHE_SCALE);
+/** 缓存内世界原点偏移（世界坐标0,0对应缓存像素此位置） */
+const CACHE_OX = Math.ceil(config.canvas.designWidth);
+const CACHE_OY = Math.ceil(config.canvas.designHeight);
+
 export class PlayScene extends Scene {
   enter() {
     super.enter();
@@ -338,9 +348,10 @@ export class PlayScene extends Scene {
     ctx.scale(this._camera.scale, this._camera.scale);
 
     // 2. 已完成的笔画（使用离屏Canvas缓存，性能优化）
+    //    缓存有世界原点偏移，绘制时补偿偏移量
     this._ensureStrokeCache();
     if (this._strokeCache) {
-      ctx.drawImage(this._strokeCache, 0, 0);
+      ctx.drawImage(this._strokeCache, -CACHE_OX, -CACHE_OY);
     }
 
     // 3. 连接虚线（跨笔画的自动连接）
@@ -391,17 +402,14 @@ export class PlayScene extends Scene {
     if (!this._strokeCacheDirty) return;
 
     const strokes = this._strokeMgr.getStrokes();
-    // 缓存画布使用设计稿尺寸（世界坐标系）
-    const w = Math.ceil(config.canvas.designWidth);
-    const h = Math.ceil(config.canvas.designHeight);
 
     // 如果画布尺寸变化或首次创建，重新创建离屏Canvas
     if (!this._strokeCache ||
-        this._strokeCache.width !== w ||
-        this._strokeCache.height !== h) {
+        this._strokeCache.width !== CACHE_W ||
+        this._strokeCache.height !== CACHE_H) {
       this._strokeCache = document.createElement('canvas');
-      this._strokeCache.width = w;
-      this._strokeCache.height = h;
+      this._strokeCache.width = CACHE_W;
+      this._strokeCache.height = CACHE_H;
       // 全量重建
       this._cachedStrokeCount = 0;
     }
@@ -411,13 +419,19 @@ export class PlayScene extends Scene {
     // 增量更新：只渲染新增的笔画（避免全量重绘）
     if (this._cachedStrokeCount === 0) {
       // 首次或resize后全量清除
-      sctx.clearRect(0, 0, w, h);
+      sctx.clearRect(0, 0, CACHE_W, CACHE_H);
     }
+
+    // 偏移到世界原点位置——笔画世界坐标直接绘制，由偏移保证在缓存范围内
+    sctx.save();
+    sctx.translate(CACHE_OX, CACHE_OY);
 
     // 渲染新增的笔画到缓存（静态，不含呼吸动画）
     for (let i = this._cachedStrokeCount; i < strokes.length; i++) {
       this._renderStroke(sctx, strokes[i], false);
     }
+
+    sctx.restore();
 
     this._cachedStrokeCount = strokes.length;
     this._strokeCacheDirty = false;
