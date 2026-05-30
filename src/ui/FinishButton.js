@@ -33,6 +33,12 @@ export class FinishButton {
     /** 淡入透明度（0~1，平滑渐显） */
     this._alpha = 0;
 
+    /** 弹出缩放系数（0=隐藏，1=正常显示，由RevealManager驱动） */
+    this._revealScale = 1;
+
+    /** 是否启用渐进揭示模式（初始false，首次回路后开启） */
+    this._revealEnabled = false;
+
     this._layout();
   }
 
@@ -51,6 +57,15 @@ export class FinishButton {
    */
   setVisible(visible) {
     this._visible = visible;
+  }
+
+  /**
+   * 设置弹出缩放（由RevealManager驱动）
+   * @param {number} scale - 0=隐藏，1=正常显示
+   */
+  setRevealScale(scale) {
+    this._revealScale = scale;
+    this._revealEnabled = true;
   }
 
   /**
@@ -97,6 +112,8 @@ export class FinishButton {
    * @param {CanvasRenderingContext2D} ctx
    */
   render(ctx) {
+    // 渐进揭示模式下：缩放为0时不渲染
+    if (this._revealEnabled && this._revealScale <= 0) return;
     if (this._alpha <= 0.01) return;
 
     const cfg = this._cfg;
@@ -104,6 +121,13 @@ export class FinishButton {
 
     ctx.save();
     ctx.globalAlpha = this._alpha;
+
+    // 渐进揭示弹出缩放
+    if (this._revealEnabled && this._revealScale < 1) {
+      ctx.translate(this._cx, this._cy);
+      ctx.scale(this._revealScale, this._revealScale);
+      ctx.translate(-this._cx, -this._cy);
+    }
 
     // ① 半透明深色圆形背景
     ctx.fillStyle = cfg.bgColor;

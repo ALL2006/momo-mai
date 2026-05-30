@@ -1,6 +1,6 @@
 /**
  * @module GuideScene
- * @description 墨灵图鉴面板——半透明暗色覆盖层，显示7种墨灵的收集状态
+ * @description 墨灵图鉴面板——半透明暗色覆盖层，显示15种墨灵的收集状态
  *              已发现的墨灵：显示图片(或彩色形状fallback) + 名称 + 稀有度★☆ + 数量×N
  *              未发现的墨灵：灰色剪影 + "???" + 暗色星星 + 无数量
  *              场景流转：PlayScene → push GuideScene（PlayScene暂停）→ pop → PlayScene恢复
@@ -110,9 +110,9 @@ export class GuideScene extends Scene {
     ctx.fillStyle = `rgba(0,0,0,${0.6 * this._alpha})`;
     ctx.fillRect(0, 0, width, height);
 
-    // 2. 面板卡片（高度从0.55→0.72，容纳7行墨灵）
+    // 2. 面板卡片（高度从0.72→0.82，容纳15行墨灵）
     const panelW = width * 0.85;
-    const panelH = height * 0.72;
+    const panelH = height * 0.82;
     const panelX = (width - panelW) / 2;
     const panelY = (height - panelH) / 2;
 
@@ -181,10 +181,10 @@ export class GuideScene extends Scene {
       ctx.textAlign = 'left';
       ctx.fillText(TEXTS.unit, width / 2 + 16, countY + 32);
 
-      // ── 5. 7种墨灵列表 ──
+      // ── 5. 15种墨灵列表 ──
       const listStartY = countY + 60;
-      const listSpacing = 34;
-      const iconSize = 14; // 缩略图半径
+      const listSpacing = 24;
+      const iconSize = 12; // 缩略图半径
 
       for (let i = 0; i < SPIRIT_ORDER.length; i++) {
         const spiritType = SPIRIT_ORDER[i];
@@ -319,7 +319,7 @@ export class GuideScene extends Scene {
     const w = this.game.width;
     const h = this.game.height;
     const pw = w * 0.85;
-    const ph = h * 0.72;
+    const ph = h * 0.82;
     return {
       px: (w - pw) / 2,
       py: (h - ph) / 2,

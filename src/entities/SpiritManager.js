@@ -1,21 +1,23 @@
 /**
  * @module SpiritManager
  * @description 墨灵管理器——回路闭合时诞生墨灵，墨灵有自主行为（呼吸+漫游）
- *              7种墨灵类型：墨鱼/墨蛇/墨蝶/墨雀/墨龟/墨凤/墨龙
- *              类型判定基于墨色+回路形状（周长/宽高比/节点数/嵌套）
+ *              15种墨灵类型：墨鱼/墨蛇/墨蝶/墨鹿/墨熊/墨雀/墨狐/墨鹤/墨蛙/墨龟/墨鲸/墨蛛/墨蝠/墨凤/墨龙
+ *              7种墨色对应：玄墨(3)/赭墨(2)/朱墨(2)/碧墨(2)/青墨(2)/紫墨(2)/金墨(2)
+ *              类型判定基于墨色+回路形状（周长/宽高比/节点数/嵌套/尖角）
  *              行为状态机：born(1s膨胀) → idle(原地浮动+呼吸) → wander(向外漫游) → idle
  *              点击墨灵触发「欢喜」反应：弹跳缩放 + 亮度闪烁
- *              墨灵总数>=3时解锁金墨
+ *              多级解锁：累计墨灵3/5/8/12/18/25解锁赭/朱/碧/青/紫/金墨
  *              融合系统：两墨灵距离过近时自动融合为更高稀有度的墨灵
- *              图片预加载：构造时加载7张PNG，失败时静默降级为代码绘制fallback
+ *              图片预加载：构造时加载PNG，失败时静默降级为代码绘制fallback
  * @exports SpiritManager
- * @dependencies config, constants, eventBus
+ * @dependencies config, constants, eventBus, store
  * @status complete
  */
 
 import { config } from '../config.js';
 import { INK_TYPES, INK_CONFIG, SPIRIT_TYPES, SPIRIT_CONFIG, EVENTS } from '../constants.js';
 import { eventBus } from '../eventBus.js';
+import { store } from '../store.js';
 
 /**
  * 工具：范围随机数
@@ -101,18 +103,18 @@ export class SpiritManager {
     this._cfg = config.spirit;
 
     /**
-     * 外部回调：金墨解锁时调用
-     * 由 PlayScene 注入，指向 InkBar.unlockJin()
+     * 外部回调：墨色解锁时调用
+     * 由 PlayScene 注入
      * @type {Function|null}
      */
-    this._onUnlockJin = null;
+    this._onUnlock = null;
 
-    /** 是否已触发金墨解锁（只触发一次） */
-    this._jinUnlocked = false;
+    /** 已触发过的解锁墨色（避免重复触发） */
+    this._triggeredUnlocks = new Set();
 
     /**
-     * 墨灵图片缓存（预加载7张PNG）
-     * @type {Map<string, HTMLImageElement>}
+     * 墨灵图片缓存（预加载PNG）
+     * @type {Map<string, HTMLImageElement|HTMLCanvasElement>}
      */
     this._images = new Map();
 
@@ -127,10 +129,23 @@ export class SpiritManager {
 
     /** 预加载墨灵图片 */
     this._preloadImages();
+
+    // 初始化已解锁墨色（从存档恢复）
+    this._syncUnlocksFromStore();
   }
 
   /**
-   * 预加载7张墨灵PNG到缓存
+   * 从 store 恢复已解锁状态（跨局持久化）
+   */
+  _syncUnlocksFromStore() {
+    const unlockedInks = store._state?.narrative?.unlockedInks || ['xuan'];
+    for (const ink of unlockedInks) {
+      this._triggeredUnlocks.add(ink);
+    }
+  }
+
+  /**
+   * 预加载15张墨灵PNG到缓存
    * 加载成功后自动去除背景（采样四角颜色），只保留墨灵本身
    * 失败静默降级为代码绘制fallback
    */
@@ -225,11 +240,19 @@ export class SpiritManager {
   }
 
   /**
-   * 设置金墨解锁回调
-   * @param {Function} fn - 调用时解锁金墨（InkBar.unlockJin）
+   * 设置墨色解锁回调（替代旧的 setUnlockJinCallback）
+   * @param {Function} fn - 调用时传入 { inkType }
+   */
+  setUnlockCallback(fn) {
+    this._onUnlock = fn;
+  }
+
+  /**
+   * 兼容旧接口：设置金墨解锁回调
+   * @param {Function} fn
    */
   setUnlockJinCallback(fn) {
-    this._onUnlockJin = fn;
+    this._onUnlock = () => fn();
   }
 
   /**
@@ -264,6 +287,9 @@ export class SpiritManager {
     const spirit = new Spirit(cx, cy, spiritType, now, bornFromX, bornFromY);
     this._spirits.push(spirit);
 
+    // 累计墨灵数（跨局持久化，用于解锁判定）
+    store.addTotalSpiritCount(1);
+
     // 触发墨灵诞生事件
     eventBus.emit(EVENTS.SPIRIT_BORN, {
       spirit,
@@ -274,28 +300,37 @@ export class SpiritManager {
       index: this._spirits.length,
     });
 
-    // 检查是否解锁金墨
-    this._checkUnlockJin();
+    // 检查多级解锁
+    this._checkUnlocks();
 
     // 返回墨灵类型（供外部计算分数）
     return spiritType;
   }
 
   // ──────────────────────────────────────────
-  //  墨灵类型判定算法
+  //  墨灵类型判定算法（7墨15灵）
   // ──────────────────────────────────────────
 
   /**
    * 根据墨色、回路形状判定墨灵类型
-   * 优先级从高到低：
-   * 1. 金墨+嵌套 → 墨龙（★★★★）
-   * 2. 金墨+周长>500px → 墨凤（★★★）
-   * 3. 金墨+兜底 → 墨凤（★★★）
-   * 4. 朱墨 → 墨雀（★★）
-   * 5. 青墨 → 墨龟（★★）
-   * 6. 玄墨+3节点 → 墨蝶（★★）
-   * 7. 玄墨+长宽比>3 → 墨蛇（★）
-   * 8. 默认 → 墨鱼（★）
+   * 优先级从高到低（17条规则）：
+   * 1.  金墨+嵌套 → 墨龙（★★★★）
+   * 2.  金墨+周长>500 → 墨凤（★★★）
+   * 3.  金墨兜底 → 墨凤（★★★）
+   * 4.  紫墨+嵌套 → 墨蝠（★★★）
+   * 5.  紫墨+节点>=5 → 墨蛛（★★★）
+   * 6.  紫墨兜底 → 墨蛛（★★★）
+   * 7.  青墨+周长>400 → 墨鲸（★★）
+   * 8.  青墨兜底 → 墨龟（★★）
+   * 9.  碧墨+长宽比>2.5 → 墨鹤（★★）
+   * 10. 碧墨兜底 → 墨蛙（★）
+   * 11. 朱墨+有尖角 → 墨狐（★★）
+   * 12. 朱墨兜底 → 墨雀（★★）
+   * 13. 赭墨+周长<150 → 墨熊（★★）
+   * 14. 赭墨兜底 → 墨鹿（★）
+   * 15. 玄墨+3节点 → 墨蝶（★★）
+   * 16. 玄墨+长宽比>3 → 墨蛇（★）
+   * 17. 玄墨兜底 → 墨鱼（★）
    *
    * @param {{loop:{nodes:Array<{x:number,y:number}>}}} data - 回路检测事件数据
    * @param {string} inkType - 当前墨色类型
@@ -334,13 +369,11 @@ export class SpiritManager {
     // ④ 嵌套检测：新回路中心是否在已有回路内部
     let isNested = false;
     if (existingLoops.length > 0) {
-      // 计算新回路中心
       let cx = 0, cy = 0;
       for (const n of nodes) { cx += n.x; cy += n.y; }
       cx /= nodes.length;
       cy /= nodes.length;
 
-      // 检查中心是否在任一已有回路内
       for (const loop of existingLoops) {
         if (SpiritManager._pointInPolygon(cx, cy, loop.nodes)) {
           isNested = true;
@@ -349,7 +382,23 @@ export class SpiritManager {
       }
     }
 
-    // ⑤ 优先级判定
+    // ⑤ 尖角检测：判断是否有内角 < 60°
+    let hasSharpAngle = false;
+    if (nodeCount >= 3) {
+      for (let i = 0; i < nodeCount; i++) {
+        const prev = nodes[(i - 1 + nodeCount) % nodeCount];
+        const curr = nodes[i];
+        const next = nodes[(i + 1) % nodeCount];
+        const angle = SpiritManager._angleBetween(prev, curr, next);
+        if (angle < Math.PI / 3) { // 60°
+          hasSharpAngle = true;
+          break;
+        }
+      }
+    }
+
+    // ⑥ 优先级判定（从高到低）
+    // ─── 金墨系 ───
     if (inkType === INK_TYPES.JIN && isNested) {
       return SPIRIT_TYPES.MOLONG;   // 墨龙 ★★★★
     }
@@ -359,13 +408,51 @@ export class SpiritManager {
     if (inkType === INK_TYPES.JIN) {
       return SPIRIT_TYPES.MOFENG;   // 金墨兜底 → 墨凤 ★★★
     }
-    if (inkType === INK_TYPES.ZHU) {
-      return SPIRIT_TYPES.MOQUE;    // 墨雀 ★★
+
+    // ─── 紫墨系 ───
+    if (inkType === INK_TYPES.ZI && isNested) {
+      return SPIRIT_TYPES.MOFU;     // 墨蝠 ★★★
+    }
+    if (inkType === INK_TYPES.ZI && nodeCount >= 5) {
+      return SPIRIT_TYPES.MOZHU;    // 墨蛛 ★★★
+    }
+    if (inkType === INK_TYPES.ZI) {
+      return SPIRIT_TYPES.MOZHU;    // 紫墨兜底 → 墨蛛 ★★★
+    }
+
+    // ─── 青墨系 ───
+    if (inkType === INK_TYPES.QING && perimeter > 400) {
+      return SPIRIT_TYPES.MOJING;   // 墨鲸 ★★
     }
     if (inkType === INK_TYPES.QING) {
-      return SPIRIT_TYPES.MOGUI;    // 墨龟 ★★
+      return SPIRIT_TYPES.MOGUI;    // 青墨兜底 → 墨龟 ★★
     }
-    // 玄墨系列
+
+    // ─── 碧墨系 ───
+    if (inkType === INK_TYPES.BI && aspectRatio > 2.5) {
+      return SPIRIT_TYPES.MOHE;     // 墨鹤 ★★
+    }
+    if (inkType === INK_TYPES.BI) {
+      return SPIRIT_TYPES.MOWA;     // 碧墨兜底 → 墨蛙 ★
+    }
+
+    // ─── 朱墨系 ───
+    if (inkType === INK_TYPES.ZHU && hasSharpAngle) {
+      return SPIRIT_TYPES.MOHU;     // 墨狐 ★★
+    }
+    if (inkType === INK_TYPES.ZHU) {
+      return SPIRIT_TYPES.MOQUE;    // 朱墨兜底 → 墨雀 ★★
+    }
+
+    // ─── 赭墨系 ───
+    if (inkType === INK_TYPES.ZHE && perimeter < 150) {
+      return SPIRIT_TYPES.MOXIONG;  // 墨熊 ★★
+    }
+    if (inkType === INK_TYPES.ZHE) {
+      return SPIRIT_TYPES.MOLU;     // 赭墨兜底 → 墨鹿 ★
+    }
+
+    // ─── 玄墨系 ───
     if (nodeCount === 3) {
       return SPIRIT_TYPES.MODIE;    // 墨蝶 ★★（三角形回路）
     }
@@ -373,6 +460,26 @@ export class SpiritManager {
       return SPIRIT_TYPES.MOSHE;    // 墨蛇 ★（长条形回路）
     }
     return SPIRIT_TYPES.MOYU;       // 墨鱼 ★（默认）
+  }
+
+  /**
+   * 计算三个点之间的夹角（在中间点处）
+   * @param {{x:number,y:number}} a - 前一个点
+   * @param {{x:number,y:number}} b - 中间点（计算此处的夹角）
+   * @param {{x:number,y:number}} c - 后一个点
+   * @returns {number} 弧度（0~π）
+   */
+  static _angleBetween(a, b, c) {
+    const baX = a.x - b.x;
+    const baY = a.y - b.y;
+    const bcX = c.x - b.x;
+    const bcY = c.y - b.y;
+    const dot = baX * bcX + baY * bcY;
+    const magBA = Math.sqrt(baX * baX + baY * baY);
+    const magBC = Math.sqrt(bcX * bcX + bcY * bcY);
+    if (magBA < 0.001 || magBC < 0.001) return Math.PI; // 退化情况
+    const cosA = Math.max(-1, Math.min(1, dot / (magBA * magBC)));
+    return Math.acos(cosA);
   }
 
   /**
@@ -446,6 +553,7 @@ export class SpiritManager {
    * 融合检测——遍历所有墨灵对，距离过近时触发融合
    * 融合后产生更高稀有度的墨灵（★+★→★★, ★★+★★→★★★, ★★★+→★★★★）
    * 每帧最多触发一次融合，且需要2秒冷却时间
+   * 紫墨回路产生的墨灵可以跨墨色融合
    */
   _checkFusion() {
     const spirits = this._spirits;
@@ -466,6 +574,10 @@ export class SpiritManager {
         // ★★★★不参与融合（已是最顶级）
         if (a.spiritConf.rarity >= 4 && b.spiritConf.rarity >= 4) continue;
 
+        // 跨墨色融合检查：默认只允许同墨色融合，紫墨可跨墨色
+        const canFusion = this._canFusion(a, b);
+        if (!canFusion) continue;
+
         const dx = b.x - a.x;
         const dy = b.y - a.y;
         const dist = Math.sqrt(dx * dx + dy * dy);
@@ -476,6 +588,21 @@ export class SpiritManager {
         }
       }
     }
+  }
+
+  /**
+   * 判断两个墨灵是否可以融合
+   * 同墨色可以融合；紫墨系的墨灵可以和任何墨色融合
+   * @param {Spirit} a
+   * @param {Spirit} b
+   * @returns {boolean}
+   */
+  _canFusion(a, b) {
+    // 同墨色：可以融合
+    if (a.inkType === b.inkType) return true;
+    // 紫墨系：可以跨墨色融合
+    if (a.inkType === INK_TYPES.ZI || b.inkType === INK_TYPES.ZI) return true;
+    return false;
   }
 
   /**
@@ -520,8 +647,8 @@ export class SpiritManager {
       newType, newRarity, inkType,
     });
 
-    // 融合可能触发金墨解锁
-    this._checkUnlockJin();
+    // 融合可能触发解锁
+    this._checkUnlocks();
   }
 
   /**
@@ -815,11 +942,10 @@ export class SpiritManager {
       }
 
       // 尝试图片渲染，失败则使用fallback
-      // 注意：_removeBackground处理后存的是Canvas（无.complete/.naturalWidth）
       const img = this._images.get(s.spiritType);
       const isReady = img && (img.complete === undefined || (img.complete && img.naturalWidth > 0));
       if (isReady) {
-        // 图片已加载 → 圆形裁剪后渲染，隐藏矩形边框
+        // 图片已加载 → 圆形裁剪后渲染
         ctx.save();
         ctx.beginPath();
         ctx.arc(0, 0, renderRadius, 0, Math.PI * 2);
@@ -837,7 +963,7 @@ export class SpiritManager {
       if (s.phase !== 'born' || s.age > cfg.bornDuration * 0.5) {
         const rarity = s.spiritConf.rarity;
 
-        // ★★+ 稍大发光（已在上方glowBlur中处理，此处额外叠加光圈）
+        // ★★+ 稍大发光光圈
         if (rarity >= 2) {
           ctx.save();
           ctx.globalAlpha = 0.15;
@@ -849,7 +975,7 @@ export class SpiritManager {
           ctx.restore();
         }
 
-        // ★★★ 墨凤：金色光环脉冲（sin周期缩放）
+        // ★★★ 脉冲光环
         if (rarity >= 3) {
           ctx.save();
           const pulseScale = 1.4 + Math.sin(globalTime * 2.0 + s.breathPhase) * 0.15;
@@ -864,7 +990,7 @@ export class SpiritManager {
           ctx.restore();
         }
 
-        // ★★★★ 墨龙：金色粒子环绕（3个小光点绕圈）
+        // ★★★★ 金色粒子环绕（3个小光点绕圈）
         if (rarity >= 4) {
           ctx.save();
           const orbitR = renderRadius * 1.6;
@@ -894,12 +1020,20 @@ export class SpiritManager {
 
   /**
    * 代码绘制fallback形状（无图片时使用）
-   * 每种墨灵有不同的形状特征：
-   * - 墨鱼：圆形（基础形态）
-   * - 墨蛇：横向椭圆（细长身形）
+   * 15种墨灵各有不同的形状特征（辨识度高，不能都是圆形）：
+   * - 墨鱼：圆形（基础水滴形）
+   * - 墨蛇：横向椭圆+小三角头（S形蜿蜒）
    * - 墨蝶：菱形（翅膀展开）
-   * - 墨雀：圆形+两侧小三角（翅膀）
+   * - 墨鹿：三角+细线腿（小鹿）
+   * - 墨熊：圆胖体+小耳朵（胖熊）
+   * - 墨雀：圆形+两侧小三角翅膀
+   * - 墨狐：尖耳三角头（狐狸）
+   * - 墨鹤：长椭圆+长线腿+长颈
+   * - 墨蛙：扁椭圆+两圆眼
    * - 墨龟：八边形（龟壳）
+   * - 墨鲸：大椭圆+尾鳍三角
+   * - 墨蛛：圆形+8条放射线（多足）
+   * - 墨蝠：圆形+展翼三角（蝙蝠）
    * - 墨凤：圆形+外环（凤冠光环）
    * - 墨龙：圆形+双环（龙威）
    *
@@ -917,9 +1051,16 @@ export class SpiritManager {
 
     switch (spiritType) {
       case SPIRIT_TYPES.MOSHE:
-        // 墨蛇：横向椭圆
+        // 墨蛇：横向椭圆 + 小三角头
         ctx.beginPath();
         ctx.ellipse(0, 0, r * 1.5, r * 0.7, 0, 0, Math.PI * 2);
+        ctx.fill();
+        // 小三角头
+        ctx.beginPath();
+        ctx.moveTo(r * 1.5, -r * 0.3);
+        ctx.lineTo(r * 1.9, 0);
+        ctx.lineTo(r * 1.5, r * 0.3);
+        ctx.closePath();
         ctx.fill();
         break;
 
@@ -932,6 +1073,51 @@ export class SpiritManager {
         ctx.lineTo(-r, 0);
         ctx.closePath();
         ctx.fill();
+        break;
+
+      case SPIRIT_TYPES.MOLU:
+        // 墨鹿：椭圆体 + 纤细腿线 + 小三角耳
+        ctx.beginPath();
+        ctx.ellipse(0, -r * 0.2, r * 0.7, r * 0.9, 0, 0, Math.PI * 2);
+        ctx.fill();
+        // 纤细腿线
+        ctx.shadowBlur = 0;
+        ctx.strokeStyle = inkConf.color;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(-r * 0.3, r * 0.7); ctx.lineTo(-r * 0.5, r * 1.4);
+        ctx.moveTo(r * 0.3, r * 0.7);  ctx.lineTo(r * 0.5, r * 1.4);
+        ctx.stroke();
+        // 小三角耳
+        ctx.fillStyle = inkConf.color;
+        ctx.beginPath();
+        ctx.moveTo(-r * 0.3, -r * 0.9); ctx.lineTo(-r * 0.5, -r * 1.3); ctx.lineTo(-r * 0.1, -r * 1.0);
+        ctx.closePath(); ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(r * 0.3, -r * 0.9); ctx.lineTo(r * 0.5, -r * 1.3); ctx.lineTo(r * 0.1, -r * 1.0);
+        ctx.closePath(); ctx.fill();
+        break;
+
+      case SPIRIT_TYPES.MOXIONG:
+        // 墨熊：圆胖体 + 圆耳 + 短腿
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.fill();
+        // 圆耳
+        ctx.beginPath();
+        ctx.arc(-r * 0.7, -r * 0.7, r * 0.35, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(r * 0.7, -r * 0.7, r * 0.35, 0, Math.PI * 2);
+        ctx.fill();
+        // 短腿线
+        ctx.shadowBlur = 0;
+        ctx.strokeStyle = inkConf.color;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(-r * 0.4, r * 0.8); ctx.lineTo(-r * 0.4, r * 1.3);
+        ctx.moveTo(r * 0.4, r * 0.8);  ctx.lineTo(r * 0.4, r * 1.3);
+        ctx.stroke();
         break;
 
       case SPIRIT_TYPES.MOQUE:
@@ -955,6 +1141,70 @@ export class SpiritManager {
         ctx.fill();
         break;
 
+      case SPIRIT_TYPES.MOHU:
+        // 墨狐：尖耳三角头 + 椭圆身体
+        ctx.beginPath();
+        ctx.ellipse(0, r * 0.2, r * 0.7, r * 0.8, 0, 0, Math.PI * 2);
+        ctx.fill();
+        // 尖耳
+        ctx.beginPath();
+        ctx.moveTo(-r * 0.4, -r * 0.5); ctx.lineTo(-r * 0.7, -r * 1.3); ctx.lineTo(-r * 0.1, -r * 0.7);
+        ctx.closePath(); ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(r * 0.4, -r * 0.5); ctx.lineTo(r * 0.7, -r * 1.3); ctx.lineTo(r * 0.1, -r * 0.7);
+        ctx.closePath(); ctx.fill();
+        // 大尾巴（右侧曲线三角）
+        ctx.beginPath();
+        ctx.moveTo(r * 0.5, r * 0.3);
+        ctx.lineTo(r * 1.5, -r * 0.2);
+        ctx.lineTo(r * 1.3, r * 0.8);
+        ctx.closePath();
+        ctx.fill();
+        break;
+
+      case SPIRIT_TYPES.MOHE:
+        // 墨鹤：椭圆体 + 长颈线 + 长腿线 + 小头
+        ctx.beginPath();
+        ctx.ellipse(0, 0, r * 0.6, r * 0.9, 0, 0, Math.PI * 2);
+        ctx.fill();
+        // 长颈线 + 小圆头
+        ctx.shadowBlur = 0;
+        ctx.strokeStyle = inkConf.color;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(0, -r * 0.8);
+        ctx.lineTo(r * 0.3, -r * 1.5);
+        ctx.stroke();
+        ctx.fillStyle = inkConf.color;
+        ctx.beginPath();
+        ctx.arc(r * 0.3, -r * 1.5, r * 0.25, 0, Math.PI * 2);
+        ctx.fill();
+        // 长腿线
+        ctx.strokeStyle = inkConf.color;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(-r * 0.2, r * 0.8); ctx.lineTo(-r * 0.3, r * 1.6);
+        ctx.moveTo(r * 0.2, r * 0.8);  ctx.lineTo(r * 0.3, r * 1.6);
+        ctx.stroke();
+        break;
+
+      case SPIRIT_TYPES.MOWA:
+        // 墨蛙：扁椭圆 + 两圆眼
+        ctx.beginPath();
+        ctx.ellipse(0, r * 0.1, r * 1.0, r * 0.7, 0, 0, Math.PI * 2);
+        ctx.fill();
+        // 两圆眼（白色高亮）
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = '#ffffff';
+        ctx.globalAlpha *= 0.7;
+        ctx.beginPath();
+        ctx.arc(-r * 0.35, -r * 0.3, r * 0.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(r * 0.35, -r * 0.3, r * 0.2, 0, Math.PI * 2);
+        ctx.fill();
+        break;
+
       case SPIRIT_TYPES.MOGUI:
         // 墨龟：八边形（龟壳）
         ctx.beginPath();
@@ -965,6 +1215,63 @@ export class SpiritManager {
           if (i === 0) ctx.moveTo(px, py);
           else ctx.lineTo(px, py);
         }
+        ctx.closePath();
+        ctx.fill();
+        break;
+
+      case SPIRIT_TYPES.MOJING:
+        // 墨鲸：大椭圆体 + 尾鳍三角
+        ctx.beginPath();
+        ctx.ellipse(0, 0, r * 1.3, r * 0.8, 0, 0, Math.PI * 2);
+        ctx.fill();
+        // 尾鳍
+        ctx.beginPath();
+        ctx.moveTo(-r * 1.3, 0);
+        ctx.lineTo(-r * 1.8, -r * 0.5);
+        ctx.lineTo(-r * 1.8, r * 0.5);
+        ctx.closePath();
+        ctx.fill();
+        break;
+
+      case SPIRIT_TYPES.MOZHU:
+        // 墨蛛：圆形体 + 8条放射线（多足）
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.7, 0, Math.PI * 2);
+        ctx.fill();
+        // 8条腿线
+        ctx.shadowBlur = 0;
+        ctx.strokeStyle = inkConf.color;
+        ctx.lineWidth = 1.5;
+        for (let i = 0; i < 8; i++) {
+          const angle = (Math.PI * 2 / 8) * i;
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(angle) * r * 0.7, Math.sin(angle) * r * 0.7);
+          ctx.lineTo(Math.cos(angle) * r * 1.4, Math.sin(angle) * r * 1.4);
+          ctx.stroke();
+        }
+        break;
+
+      case SPIRIT_TYPES.MOFU:
+        // 墨蝠：圆形体 + 展翼三角（蝙蝠翅膀）
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.6, 0, Math.PI * 2);
+        ctx.fill();
+        // 左翼（锯齿三角）
+        ctx.beginPath();
+        ctx.moveTo(-r * 0.5, 0);
+        ctx.lineTo(-r * 1.5, -r * 0.6);
+        ctx.lineTo(-r * 1.0, -r * 0.1);
+        ctx.lineTo(-r * 1.4, r * 0.4);
+        ctx.lineTo(-r * 0.5, r * 0.3);
+        ctx.closePath();
+        ctx.fill();
+        // 右翼
+        ctx.beginPath();
+        ctx.moveTo(r * 0.5, 0);
+        ctx.lineTo(r * 1.5, -r * 0.6);
+        ctx.lineTo(r * 1.0, -r * 0.1);
+        ctx.lineTo(r * 1.4, r * 0.4);
+        ctx.lineTo(r * 0.5, r * 0.3);
         ctx.closePath();
         ctx.fill();
         break;
@@ -981,10 +1288,21 @@ export class SpiritManager {
         ctx.beginPath();
         ctx.arc(0, 0, r * 1.4, 0, Math.PI * 2);
         ctx.stroke();
+        // 凤冠（上方三个小尖）
+        ctx.fillStyle = inkConf.color;
+        ctx.beginPath();
+        ctx.moveTo(-r * 0.3, -r); ctx.lineTo(-r * 0.2, -r * 1.5); ctx.lineTo(-r * 0.05, -r);
+        ctx.closePath(); ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(r * 0.0, -r); ctx.lineTo(r * 0.0, -r * 1.6); ctx.lineTo(r * 0.15, -r);
+        ctx.closePath(); ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(r * 0.3, -r); ctx.lineTo(r * 0.2, -r * 1.5); ctx.lineTo(r * 0.05, -r);
+        ctx.closePath(); ctx.fill();
         break;
 
       case SPIRIT_TYPES.MOLONG:
-        // 墨龙：圆形 + 双环（龙威）
+        // 墨龙：圆形 + 双环 + 龙角
         ctx.beginPath();
         ctx.arc(0, 0, r, 0, Math.PI * 2);
         ctx.fill();
@@ -999,12 +1317,27 @@ export class SpiritManager {
         ctx.beginPath();
         ctx.arc(0, 0, r * 1.55, 0, Math.PI * 2);
         ctx.stroke();
+        // 龙角（两个V形角）
+        ctx.fillStyle = inkConf.color;
+        ctx.beginPath();
+        ctx.moveTo(-r * 0.4, -r * 0.8); ctx.lineTo(-r * 0.6, -r * 1.5); ctx.lineTo(-r * 0.15, -r * 0.9);
+        ctx.closePath(); ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(r * 0.4, -r * 0.8); ctx.lineTo(r * 0.6, -r * 1.5); ctx.lineTo(r * 0.15, -r * 0.9);
+        ctx.closePath(); ctx.fill();
         break;
 
       default:
-        // 墨鱼（默认）：圆形
+        // 墨鱼（默认）：圆形（水滴形，底部微尖）
         ctx.beginPath();
         ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.fill();
+        // 水滴尾巴
+        ctx.beginPath();
+        ctx.moveTo(-r * 0.3, r * 0.8);
+        ctx.lineTo(0, r * 1.4);
+        ctx.lineTo(r * 0.3, r * 0.8);
+        ctx.closePath();
         ctx.fill();
         break;
     }
@@ -1056,12 +1389,14 @@ export class SpiritManager {
   }
 
   /**
-   * 获取各墨色的墨灵数量分布
-   * 用于图鉴面板展示（GuideScene 读取）
-   * @returns {{xuan:number, zhu:number, qing:number, jin:number}}
+   * 获取各墨色的墨灵数量分布（7种墨色）
+   * @returns {Object}
    */
   getInkDistribution() {
-    const dist = { xuan: 0, zhu: 0, qing: 0, jin: 0 };
+    const dist = {};
+    for (const type of Object.values(INK_TYPES)) {
+      dist[type] = 0;
+    }
     for (const s of this._spirits) {
       if (dist[s.inkType] !== undefined) {
         dist[s.inkType]++;
@@ -1071,9 +1406,8 @@ export class SpiritManager {
   }
 
   /**
-   * 获取各墨灵类型的数量分布
-   * 用于图鉴面板和统计数据
-   * @returns {{moyu:number, moshe:number, modie:number, moque:number, mogui:number, mofeng:number, molong:number}}
+   * 获取各墨灵类型的数量分布（15种）
+   * @returns {Object}
    */
   getSpiritTypeDistribution() {
     const dist = {};
@@ -1101,19 +1435,32 @@ export class SpiritManager {
   }
 
   // ──────────────────────────────────────────
-  //  金墨解锁
+  //  多级解锁系统
   // ──────────────────────────────────────────
 
   /**
-   * 检查是否应该解锁金墨
-   * 墨灵总数>=unlockJinCount时触发（只触发一次）
+   * 检查所有解锁条件（替代旧的 _checkUnlockJin）
+   * 遍历 config.unlocks 配置，累计墨灵数达到阈值时解锁对应墨色
+   * 每种墨色只触发一次
    */
-  _checkUnlockJin() {
-    if (this._jinUnlocked) return;
-    if (this._spirits.length >= this._cfg.unlockJinCount) {
-      this._jinUnlocked = true;
-      if (this._onUnlockJin) {
-        this._onUnlockJin();
+  _checkUnlocks() {
+    const totalSpirits = store.getTotalSpiritCount();
+    const unlocks = config.unlocks || [];
+
+    for (const unlock of unlocks) {
+      if (this._triggeredUnlocks.has(unlock.inkType)) continue;
+      if (totalSpirits >= unlock.threshold) {
+        this._triggeredUnlocks.add(unlock.inkType);
+        // 持久化解锁状态
+        store.unlockInk(unlock.inkType);
+        // 通知外部（PlayScene/InkBar）
+        if (this._onUnlock) {
+          this._onUnlock({ inkType: unlock.inkType, narrativeKey: unlock.narrativeKey });
+        }
+        // 兼容旧的金墨解锁叙事
+        if (unlock.inkType === 'jin') {
+          store.markNarrativeDone('firstJinUnlockEver');
+        }
       }
     }
   }
@@ -1210,8 +1557,8 @@ export class SpiritManager {
   /** 清空所有墨灵和反应状态 */
   clear() {
     this._spirits = [];
-    this._jinUnlocked = false;
     this._fusionAnims = [];
     this._lastFusionTime = 0;
+    // 注意：不清除 _triggeredUnlocks（解锁是永久的）
   }
 }

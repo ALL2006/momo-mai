@@ -47,14 +47,20 @@ export const config = {
     strokeMaxCount: 30,
   },
 
-  /** 不同墨色的呼吸差异化参数 */
+  /** 不同墨色的呼吸差异化参数（7种） */
   inkVariants: {
     /** 玄墨（黑）— 默认，平稳 */
     xuan: { breathAmp: 0.6, breathFreq: 2.5 },
+    /** 赭墨（赭）— 沉厚，笔画更粗 */
+    zhe:  { breathAmp: 0.3, breathFreq: 1.8, maxWidthMultiplier: 1.2 },
     /** 朱墨（红）— 更剧烈的脉动 */
     zhu:  { breathAmp: 1.2, breathFreq: 4.0 },
+    /** 碧墨（绿）— 清灵，墨灵漫游更远 */
+    bi:   { breathAmp: 0.8, breathFreq: 2.2, wanderDistMultiplier: 1.3 },
     /** 青墨（蓝绿）— 缓慢柔和 */
     qing: { breathAmp: 0.3, breathFreq: 1.5 },
+    /** 紫墨（紫）— 神秘，跨墨色融合 */
+    zi:   { breathAmp: 1.0, breathFreq: 2.8, crossInkFusion: true },
     /** 金墨（金）— 华丽闪光 */
     jin:  { breathAmp: 0.8, breathFreq: 3.0 },
   },
@@ -151,9 +157,19 @@ export const config = {
     rarityGlow: { 1: 10, 2: 14, 3: 18, 4: 22 },
     /** 墨龙环绕粒子数（★★★★特效） */
     orbitParticleCount: 3,
-    /** 解锁金墨所需墨灵数量 */
+    /** 解锁金墨所需墨灵数量（旧版兼容，实际使用 unlocks 配置） */
     unlockJinCount: 3,
   },
+
+  /** 多级解锁阈值——累计墨灵数量达到时解锁对应墨色 */
+  unlocks: [
+    { inkType: 'zhe', threshold: 3,  narrativeKey: 'zheUnlock' },
+    { inkType: 'zhu', threshold: 5,  narrativeKey: 'zhuUnlock' },
+    { inkType: 'bi',  threshold: 8,  narrativeKey: 'biUnlock' },
+    { inkType: 'qing', threshold: 12, narrativeKey: 'qingUnlock' },
+    { inkType: 'zi',  threshold: 18, narrativeKey: 'ziUnlock' },
+    { inkType: 'jin', threshold: 25, narrativeKey: 'jinUnlock' },
+  ],
 
   /** 粒子爆发参数 */
   particle: {
@@ -273,8 +289,8 @@ export const config = {
   inkMeter: {
     /** 每局起始墨量（滴） */
     maxInk: 100,
-    /** 墨色消耗系数：玄墨×1.0 / 朱墨×1.2 / 青墨×0.8 / 金墨×2.5 */
-    inkCostMultiplier: { xuan: 1.0, zhu: 1.2, qing: 0.8, jin: 2.5 },
+    /** 墨色消耗系数：玄墨×1.0 / 赭墨×1.1 / 朱墨×1.2 / 碧墨×1.0 / 青墨×0.7 / 紫墨×1.5 / 金墨×2.5 */
+    inkCostMultiplier: { xuan: 1.0, zhe: 1.1, zhu: 1.2, bi: 1.0, qing: 0.7, zi: 1.5, jin: 2.5 },
     /** 每像素路径消耗的墨量（×消耗系数） */
     costPerPixel: 0.08,
     /** 回路闭合墨量回收：周长 × 回收系数 */
@@ -310,7 +326,12 @@ export const config = {
     /** 墨灵质量配置（按类型） */
     spiritMass: {
       moyu: 1.0, moshe: 0.6, modie: 0.5,
-      moque: 1.0, mogui: 2.0, mofeng: 1.2, molong: 2.5,
+      molu: 0.8, moxiong: 2.0,
+      moque: 1.0, mohu: 0.7,
+      mohe: 0.6, mowa: 1.5,
+      mogui: 2.0, mojing: 3.0,
+      mozhu: 0.8, mofu: 0.5,
+      mofeng: 1.2, molong: 2.5,
     },
     /** 碰撞溅射粒子数 */
     splashCount: 5,
@@ -318,6 +339,64 @@ export const config = {
     restThreshold: 0.5,
     /** 物理检测频率（每N帧检测一次，墨灵>15时降频） */
     detectInterval: 1,
+  },
+
+  /** 叙事提示系统参数 */
+  narrative: {
+    /** 提示文字淡入时长（秒） */
+    promptFadeIn: 0.5,
+    /** 提示文字停留时长（秒） */
+    promptHold: 1.5,
+    /** 提示文字淡出时长（秒） */
+    promptFadeOut: 0.5,
+    /** 提示文字Y位置（屏幕高度比例） */
+    promptY: 0.28,
+    /** 提示文字字体大小 */
+    promptFontSize: 18,
+    /** 提示文字发光模糊半径 */
+    promptGlowBlur: 6,
+  },
+
+  /** 渐进揭示参数 */
+  reveal: {
+    /** 引导文字持续时间（秒） */
+    guideTextDuration: 2.5,
+    /** 墨色栏滑入时长（秒） */
+    inkBarSlideDuration: 0.5,
+    /** 分数HUD淡入时长（秒） */
+    scoreFadeInDuration: 0.5,
+    /** 按钮弹入时长（秒） */
+    buttonPopDuration: 0.3,
+  },
+
+  /** 墨师境界系统参数 */
+  realms: [
+    { threshold: 0, name: '初学墨童', desc: '刚开始接触墨灵' },
+    { threshold: 200, name: '识墨学徒', desc: '能辨识不同墨色' },
+    { threshold: 500, name: '御墨行者', desc: '墨灵愿意亲近你' },
+    { threshold: 1000, name: '唤灵墨师', desc: '能唤醒高级墨灵' },
+    { threshold: 2000, name: '化境墨师', desc: '能使用墨灵技能' },
+    { threshold: 5000, name: '墨脉宗师', desc: '金墨随心' },
+    { threshold: 10000, name: '万灵墨圣', desc: '所有墨灵臣服' },
+    { threshold: 20000, name: '天墨之主', desc: '传说中的境界' },
+  ],
+
+  /** 菜单场景参数 */
+  menuScene: {
+    /** 开场动画：墨滴落下时长（秒） */
+    dropDuration: 0.5,
+    /** 开场动画：晕开时长（秒） */
+    spreadDuration: 0.5,
+    /** 开场动画：标题书写时长（秒） */
+    writeDuration: 0.8,
+    /** 开场动画：副标题渐入时长（秒） */
+    subtitleDuration: 0.5,
+    /** 开场动画总时长（秒，≤3） */
+    totalIntroDuration: 3.0,
+    /** 背景流动墨纹速度 */
+    flowSpeed: 0.3,
+    /** 背景墨灵剪影数量 */
+    silhouetteCount: 3,
   },
 
   /** 调试模式 */

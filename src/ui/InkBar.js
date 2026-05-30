@@ -1,18 +1,19 @@
 /**
  * @module InkBar
- * @description 底部墨色选择栏——4个圆形墨色按钮（玄/朱/青/金）
- *              金墨默认锁定（诞生3只墨灵后解锁），选中墨色有高亮边框+微放大
+ * @description 底部墨色选择栏——7个圆形墨色按钮（玄/赭/朱/碧/青/紫/金）
+ *              6种墨色需要渐进解锁（累计墨灵数），未解锁显示为锁定剪影
  *              创新交互：支持左右滑动切换墨色（移动端友好），切换时显示墨色名称
  *              触摸/点击切换墨色，触发 INK_CHANGED 事件
  *              点击墨栏区域不穿透到画布绘制
  * @exports InkBar
- * @dependencies config, constants, eventBus
+ * @dependencies config, constants, eventBus, store
  * @status complete
  */
 
 import { config } from '../config.js';
-import { INK_TYPES, INK_CONFIG, EVENTS } from '../constants.js';
+import { INK_TYPES, INK_CONFIG, INK_UNLOCK_ORDER, EVENTS } from '../constants.js';
 import { eventBus } from '../eventBus.js';
+import { store } from '../store.js';
 
 export class InkBar {
   /**
@@ -27,14 +28,25 @@ export class InkBar {
     /** 当前选中的墨色类型 */
     this._currentInk = INK_TYPES.XUAN;
 
-    /** 金墨是否已解锁 */
-    this._jinUnlocked = false;
+    /** 墨色按钮排列顺序（7种） */
+    this._inkOrder = [
+      INK_TYPES.XUAN, INK_TYPES.ZHE, INK_TYPES.ZHU,
+      INK_TYPES.BI, INK_TYPES.QING, INK_TYPES.ZI, INK_TYPES.JIN,
+    ];
 
-    /** 墨色按钮排列顺序 */
-    this._inkOrder = [INK_TYPES.XUAN, INK_TYPES.ZHU, INK_TYPES.QING, INK_TYPES.JIN];
+    /**
+     * 已解锁的墨色集合（从 store 恢复）
+     * @type {Set<string>}
+     */
+    this._unlocked = new Set(this._loadUnlockedFromStore());
 
     /** @type {Array<{type:string, cx:number, cy:number, r:number}>} 按钮碰撞区域 */
     this._buttons = [];
+
+    /** 是否可见（渐进揭示控制） */
+    this._visible = true;
+    /** 揭示动画偏移（正值=隐藏在屏幕下方，0=完全显示） */
+    this._revealOffset = 0;
 
     /** 点击冷却——防止快速连点 */
     this._cooldown = 0;
@@ -56,8 +68,36 @@ export class InkBar {
   }
 
   /**
+   * 从 store 恢复已解锁墨色
+   * @returns {string[]}
+   */
+  _loadUnlockedFromStore() {
+    const saved = store._state?.narrative?.unlockedInks;
+    if (saved && Array.isArray(saved)) return saved;
+    return ['xuan'];
+  }
+
+  /**
+   * 设置可见性（渐进揭示控制）
+   * @param {boolean} visible
+   */
+  setVisible(visible) {
+    this._visible = visible;
+  }
+
+  /**
+   * 设置揭示动画偏移（RevealManager控制）
+   * 正值=隐藏在屏幕下方，0=完全显示
+   * @param {number} offset
+   */
+  setRevealOffset(offset) {
+    this._revealOffset = offset;
+  }
+
+  /**
    * 计算每个按钮的圆心坐标和半径
-   * 按钮在墨栏底部区域均匀居中排列
+   * 7个按钮在墨栏底部区域均匀居中排列
+   * 按钮间距比4按钮时缩小以适应更多按钮
    */
   _layoutButtons() {
     const barCfg = config.inkBar;
@@ -66,7 +106,7 @@ export class InkBar {
     const spacing = barCfg.spacing;
     const barTop = this._h - barH;
 
-    // 4个按钮均匀居中排列
+    // 7个按钮均匀居中排列
     const totalWidth = this._inkOrder.length * btnR * 2 + (this._inkOrder.length - 1) * spacing;
     const startX = (this._w - totalWidth) / 2 + btnR;
 
@@ -86,6 +126,15 @@ export class InkBar {
    */
   containsPoint(x, y) {
     return y >= this._h - config.inkBar.height;
+  }
+
+  /**
+   * 判断墨色是否已解锁
+   * @param {string} inkType
+   * @returns {boolean}
+   */
+  isUnlocked(inkType) {
+    return this._unlocked.has(inkType);
   }
 
   /**
@@ -130,18 +179,16 @@ export class InkBar {
   }
 
   /**
-   * 滑动切换墨色
+   * 滑动切换墨色（只在已解锁的墨色中循环）
    * @param {number} dir - 方向：1=下一个（左滑），-1=上一个（右滑）
    */
   _swipeCycle(dir) {
-    // 只在可用墨色中循环（跳过锁定的金墨）
-    const available = this._inkOrder.filter(type =>
-      type !== INK_TYPES.JIN || this._jinUnlocked
-    );
+    // 只在已解锁的墨色中循环
+    const available = this._inkOrder.filter(type => this._unlocked.has(type));
     if (available.length === 0) return;
 
     const currentIdx = available.indexOf(this._currentInk);
-    // 如果当前墨色不在可用列表中（不太可能但安全起见），默认选第一个
+    // 如果当前墨色不在可用列表中（被锁定了），默认选玄墨
     const safeIdx = currentIdx >= 0 ? currentIdx : 0;
     const nextIdx = (safeIdx + dir + available.length) % available.length;
 
@@ -165,8 +212,8 @@ export class InkBar {
       const dist = Math.sqrt(dx * dx + dy * dy);
 
       if (dist <= btn.r) {
-        // 金墨锁定中——点击无反应
-        if (btn.type === INK_TYPES.JIN && !this._jinUnlocked) return;
+        // 未解锁的墨色——点击无反应
+        if (!this._unlocked.has(btn.type)) return;
 
         // 切换墨色
         if (this._currentInk !== btn.type) {
@@ -182,13 +229,16 @@ export class InkBar {
   }
 
   /**
-   * 渲染墨色栏——半透明背景条 + 4个墨色圆形按钮 + 选中动画 + 墨色名称
+   * 渲染墨色栏——半透明背景条 + 7个墨色圆形按钮 + 选中动画 + 墨色名称
    * @param {CanvasRenderingContext2D} ctx
    */
   render(ctx) {
+    // 渐进揭示：不可见时不渲染
+    if (!this._visible) return;
+
     const barCfg = config.inkBar;
     const barH = barCfg.height;
-    const barTop = this._h - barH;
+    const barTop = this._h - barH + this._revealOffset;
 
     ctx.save();
 
@@ -215,7 +265,7 @@ export class InkBar {
     // 3. 渲染每个墨色按钮
     for (const btn of this._buttons) {
       const isSelected = btn.type === this._currentInk;
-      const isLocked = btn.type === INK_TYPES.JIN && !this._jinUnlocked;
+      const isLocked = !this._unlocked.has(btn.type);
       const inkConf = INK_CONFIG[btn.type];
 
       ctx.save();
@@ -298,10 +348,18 @@ export class InkBar {
   }
 
   /**
-   * 解锁金墨（诞生3只墨灵后调用）
+   * 解锁指定墨色
+   * @param {string} inkType - 要解锁的墨色类型
+   */
+  unlockInk(inkType) {
+    this._unlocked.add(inkType);
+  }
+
+  /**
+   * 兼容旧接口：解锁金墨
    */
   unlockJin() {
-    this._jinUnlocked = true;
+    this.unlockInk(INK_TYPES.JIN);
   }
 
   /**

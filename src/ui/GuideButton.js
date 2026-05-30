@@ -29,6 +29,11 @@ export class GuideButton {
     this._cx = 0;
     this._cy = 0;
 
+    /** 是否可见（渐进揭示控制） */
+    this._visible = true;
+    /** 弹出缩放系数（0=隐藏，1=正常显示，由RevealManager驱动） */
+    this._scale = 1;
+
     this._layout();
   }
 
@@ -39,6 +44,22 @@ export class GuideButton {
     const cfg = this._cfg;
     this._cx = this._w - cfg.margin - cfg.radius;
     this._cy = cfg.margin + cfg.radius;
+  }
+
+  /**
+   * 设置可见性（渐进揭示控制）
+   * @param {boolean} visible
+   */
+  setVisible(visible) {
+    this._visible = visible;
+  }
+
+  /**
+   * 设置弹出缩放（由RevealManager驱动，0=隐藏，1=正常）
+   * @param {number} scale
+   */
+  setScale(scale) {
+    this._scale = scale;
   }
 
   /**
@@ -77,10 +98,18 @@ export class GuideButton {
    * @param {CanvasRenderingContext2D} ctx
    */
   render(ctx) {
+    // 渐进揭示：不可见或缩放为0时不渲染
+    if (!this._visible || this._scale <= 0) return;
+
     const cfg = this._cfg;
     const r = cfg.radius;
 
     ctx.save();
+
+    // 应用弹出缩放
+    ctx.translate(this._cx, this._cy);
+    ctx.scale(this._scale, this._scale);
+    ctx.translate(-this._cx, -this._cy);
 
     // ① 半透明深色圆形背景
     ctx.fillStyle = cfg.bgColor;

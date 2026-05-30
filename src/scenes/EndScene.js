@@ -31,7 +31,8 @@ const TIMELINE = {
   statsStart: 3.0,   // 统计数据逐项出现
   statsInterval: 0.15, // 每项间隔
   achievements: 4.0, // 成就弹出
-  button: 4.3,       // 按钮出现
+  realmUp: 4.1,     // 境界提升提示（如有）
+  button: 4.5,       // 按钮出现
 };
 
 /** 结算场景文案（根据评级变化） */
@@ -43,6 +44,9 @@ const RATING_TEXTS = {
   D: '墨路初启，再试一次',
 };
 
+/** 境界提升提示文案 */
+const REALM_UP_TEXT = '墨道精进，已入「{name}」之境';
+
 /** 成就定义 */
 const ACHIEVEMENTS = [
   { id: 'firstLoop', name: '一笔成环', desc: '首次闭合回路', icon: '🔄', check: (s) => s.loopCount >= 1 },
@@ -50,7 +54,7 @@ const ACHIEVEMENTS = [
   { id: 'fusionMaster', name: '融合大师', desc: '成功融合3次', icon: '🧬', check: (s) => (s.fusionCount || 0) >= 3 },
   { id: 'quickDraw', name: '快枪手', desc: '60秒内完成游戏', icon: '⚡', check: (s) => s.duration > 0 && s.duration <= 60 },
   { id: 'inkManager', name: '墨量管理师', desc: '剩余墨量>50%', icon: '💧', check: (s) => (s.inkRemaining || 0) > 50 },
-  { id: 'collector', name: '完美主义', desc: '收集4种以上墨灵', icon: '👑', check: (s) => (s.discoveredTypes || []).length >= 4 },
+  { id: 'collector', name: '墨灵猎人', desc: '收集5种以上墨灵', icon: '👑', check: (s) => (s.discoveredTypes || []).length >= 5 },
   { id: 'highScore', name: '画师之魂', desc: '单局得分>100', icon: '✨', check: (s, score) => score > 100 },
 ];
 
@@ -105,6 +109,11 @@ export class EndScene extends Scene {
 
     // 生成暗色宣纸纹理（离屏Canvas，一次性生成）
     this._generateDarkPaper();
+
+    // ─── 叙事进度提交 ───
+    // 累加总分 + 局数 + 累计墨灵 + 检测境界提升（必须在 enter 时调用，确保跨局数据持久化）
+    this._realmUpResult = store.commitNarrativeProgress(this._stats.spiritCount || 0);
+    this._realmName = store.getInkRealm().name;
   }
 
   /**
@@ -228,6 +237,11 @@ export class EndScene extends Scene {
       this._renderAchievements(ctx, width, height, cfg);
     }
 
+    // ─── 7½. 境界提升提示（跨局叙事） ───
+    if (t >= TIMELINE.realmUp && this._realmUpResult && this._realmUpResult.realmUp) {
+      this._renderRealmUp(ctx, width, height, cfg);
+    }
+
     // ─── 8. 「再画一幅」按钮 ───
     if (t >= TIMELINE.button) {
       this._renderReplayButton(ctx, width, height, cfg);
@@ -328,8 +342,8 @@ export class EndScene extends Scene {
   _renderSpiritLineup(ctx, width, height, cfg) {
     const revealAlpha = Math.min((this._time - TIMELINE.paintingSlide) / 0.5, 1);
     const lineY = height * 0.24;
-    const spiritR = 12;
-    const spacing = 32;
+    const spiritR = 10;
+    const spacing = 22;
     const totalW = SPIRIT_ORDER.length * spacing;
     const startX = (width - totalW) / 2 + spacing / 2;
 
@@ -394,8 +408,11 @@ export class EndScene extends Scene {
   _getInkColor(inkType) {
     const colors = {
       xuan: 'rgba(26,26,26,0.85)',
+      zhe: 'rgba(139,90,43,0.85)',
       zhu: 'rgba(194,58,43,0.85)',
+      bi: 'rgba(46,139,87,0.85)',
       qing: 'rgba(42,110,110,0.85)',
+      zi: 'rgba(106,50,142,0.85)',
       jin: 'rgba(196,149,58,0.85)',
     };
     return colors[inkType] || colors.xuan;
@@ -410,7 +427,7 @@ export class EndScene extends Scene {
       { label: '笔画', value: `${this._stats.strokeCount || 0}`, icon: '✎' },
       { label: '回路', value: `${this._stats.loopCount || 0}`, icon: '◎' },
       { label: '时长', value: this._formatDuration(this._duration), icon: '⏱' },
-      { label: '种类', value: `${this._discoveredTypes.length}/7`, icon: '✧' },
+      { label: '种类', value: `${this._discoveredTypes.length}/15`, icon: '✧' },
     ];
 
     const statsStartY = height * 0.40;
@@ -505,6 +522,45 @@ export class EndScene extends Scene {
       ctx.fillStyle = cfg.statsColor;
       ctx.fillText(a.name, x, badgeY + 22);
     }
+
+    ctx.restore();
+  }
+
+  /**
+   * 渲染境界提升提示——金色毛笔字浮现
+   * 仅在跨局叙事中检测到境界提升时显示
+   */
+  _renderRealmUp(ctx, width, height, cfg) {
+    const revealAlpha = Math.min((this._time - TIMELINE.realmUp) / 0.5, 1);
+    // 停留后淡出（显示约2秒）
+    const holdEnd = TIMELINE.realmUp + 2.0;
+    const fadeOutAlpha = this._time > holdEnd ? Math.max(0, 1 - (this._time - holdEnd) / 0.5) : 1;
+    const alpha = this._alpha * revealAlpha * fadeOutAlpha;
+    if (alpha <= 0) return;
+
+    const text = REALM_UP_TEXT.replace('{name}', this._realmUpResult.newRealm);
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+
+    // 金色发光背景
+    const cy = height * 0.66;
+    const glow = ctx.createRadialGradient(width / 2, cy, 0, width / 2, cy, 80);
+    glow.addColorStop(0, 'rgba(196,149,58,0.12)');
+    glow.addColorStop(1, 'rgba(196,149,58,0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(width / 2, cy, 80, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 毛笔字风格文字
+    ctx.fillStyle = 'rgba(196,149,58,0.9)';
+    ctx.font = '15px serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.shadowColor = 'rgba(255,215,0,0.4)';
+    ctx.shadowBlur = 8;
+    ctx.fillText(text, width / 2, cy);
 
     ctx.restore();
   }
