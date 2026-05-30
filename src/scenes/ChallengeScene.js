@@ -39,8 +39,8 @@ export class ChallengeScene extends FixedPlayScene {
     // ─── 监听墨灵诞生——通知ChallengeManager ───
     // SpiritManager在spawnSpirit时emit SPIRIT_BORN
     this._unsubChallengeSpirit = eventBus.on(EVENTS.SPIRIT_BORN, (data) => {
-      if (data && data.type) {
-        this._challengeMgr.onSpiritBorn(data.type);
+      if (data && data.spiritType) {
+        this._challengeMgr.onSpiritBorn(data.spiritType);
       }
     });
 

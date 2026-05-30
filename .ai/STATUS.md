@@ -1,9 +1,9 @@
 # 项目状态 — 墨脉 · 抖音AI创变者黑客松
 
 > 每轮AI会话结束后更新此文件。新AI启动时先读本文件。
-> 最后更新：2026-05-30（Session 013 — 墨灵融合+积分评级+墨色切换创新+EndScene增强+笔画发光）
+> 最后更新：2026-05-30（Session 016-B — 多模式扩展：4种游戏模式+模式选择界面）
 
-## 完成度：100%（产品建议全部完成）
+## 完成度：100%（产品建议全部完成）+ 叙事系统扩展 + 多模式扩展
 
 ```
 项目骨架      ██████████ 100%  — 完成
@@ -18,7 +18,7 @@ Canvas引擎    ██████████ 100%  — 完成（Game循环+场
 粒子爆发      ██████████ 100%  — 完成（ParticleBurst：8~12粒子散射+衰减+发光+对象池优化）
 音效系统      ██████████ 100%  — 完成（AudioManager：OscillatorNode生成3种音效+延迟初始化）
 UI覆盖层      ██████████ 100%  — 完成（图鉴按钮+完成按钮+墨色栏+分数HUD）
-结算场景      ██████████ 100%  — 完成（EndScene：评级徽章+总分+详细统计+自适应布局）
+结算场景      ██████████ 100%  — 完成（EndScene：评级徽章+墨脉长卷+里程碑+自动保存）
 性能优化      ██████████ 100%  — 完成（离屏Canvas缓存笔画+对象池+呼吸参数化）
 提交打包      ██████████ 100%  — 完成（terser+相对路径+ZIP+零fetch+7张墨灵PNG）
 飘字特效      ██████████ 100%  — 完成（FloatText：实际得分金色上飘+淡入淡出+缩放+发光）
@@ -31,6 +31,10 @@ UI覆盖层      ██████████ 100%  — 完成（图鉴按钮+
 积分评级系统  ██████████ 100%  — 完成（回路得分×稀有度倍率+分数HUD+评级S/A/B/C/D）
 墨灵融合      ██████████ 100%  — 完成（碰撞融合+稀有度升级+金色光环动画+2秒冷却）
 墨色切换创新  ██████████ 100%  — 完成（滑动切换+墨色名称动画+脉冲光晕）
+叙事里程碑    ██████████ 100%  — 完成（MILESTONES常量表+跨局持久化+✦前缀叙事+EndScene展示）
+墨脉长卷      ██████████ 100%  — 完成（InkScroll可视化+5种标记+展开动画+跨局拼接）
+存档体系      ██████████ 100%  — 完成（SaveManager+最多5存档+自动命名+画卷档案面板）
+模式选择      ██████████ 100%  — 完成（自由/挑战/禅修+模式卡片+汇聚过渡）
 ```
 
 ## 产品建议完成状态（13/13 全部完成）
@@ -53,7 +57,32 @@ UI覆盖层      ██████████ 100%  — 完成（图鉴按钮+
 
 ## 已完成
 
-（保留所有历史完成记录，新增 Session 013）
+（保留所有历史完成记录，新增 Session 016-C）
+
+- [x] **叙事里程碑系统**（Session 016-C）
+  - [x] MILESTONES常量表：墨灵数量(9级)/融合次数(3级)/稀有度首次(3级)/特殊里程碑
+  - [x] store.narrative扩展：milestoneLog/fusionCountTotal/maxRarityEver/discoveredAllTime/sGradeCount/perSpiritCounts
+  - [x] PlayScene中回路闭合+融合后检查里程碑
+  - [x] 跨局累计数据持久化（刷新不丢失）
+  - [x] 里程碑触发时通过NarrativeRenderer显示✦前缀金色文字
+  - [x] EndScene展示本局新达成的里程碑列表
+- [x] **墨脉长卷系统**（Session 016-C）
+  - [x] InkScroll.js：5种标记类型（回路墨点/墨灵标记/融合标记/稀有纹章/墨色解锁）
+  - [x] PlayScene中每次操作写入长卷数据到store.scrollData.currentRun
+  - [x] EndScene中长卷展开动画（从右向左展开+边缘发光）
+  - [x] 跨局长卷拼接：每局保存到scrollData.totalSegments（保留最近50局）
+  - [x] MenuScene底部展示跨局墨脉旅程长卷
+- [x] **存档体系**（Session 016-C）
+  - [x] SaveManager.js：创建/加载/删除/自动命名/摘要
+  - [x] store.js多存档支持（saves列表+activeSaveId）
+  - [x] 最多5个存档限制
+  - [x] 自动命名规则（根据内容特征：万灵之卷/龙吟之卷/化灵之卷等）
+  - [x] MenuScene右下角画卷档案按钮+存档面板
+  - [x] 游戏结束时自动保存提示
+- [x] **模式选择系统**（Session 016-B，合并提交）
+  - [x] config.modeConfig：自由/挑战/禅修三种模式
+  - [x] FixedPlayScene/ZenScene/ChallengeScene + ChallengeManager
+  - [x] MenuScene模式选择面板（卡片列表+选中动画+汇聚过渡）
 - [x] **墨灵融合系统**（Session 013）
   - [x] 融合检测：两墨灵距离<22px且不在born阶段时触发
   - [x] 融合规则：max(稀有度A, 稢有度B)+1，上限★★★★
@@ -112,7 +141,14 @@ UI覆盖层      ██████████ 100%  — 完成（图鉴按钮+
 | 笔画发光shadowBlur=4 | 微弱发光不影响性能，缓存笔画无发光 |
 | 物理碰撞跳过 | 需要修改笔画缓存系统，风险大，时间紧迫 |
 | EndScene自适应布局 | 按钮位置根据统计项数量动态计算，避免溢出 |
-| store.resetRun()在新局开始时 | EndScene→PlayScene时清零分数，保留bestScore |
+| store.resetRun()在新局开始时 | EndScene→PlayScene时清零分数+清空本局长卷，保留bestScore |
+| 里程碑ID字符串唯一 | store.isMilestoneAchieved(id)通过milestoneLog.some(m => m.id === id)判断 |
+| 长卷段落类型5种 | loop/spirit/fusion/rare/inkUnlock对应不同视觉标记 |
+| 跨局长卷保留最近50局 | 避免localStorage过大，50局约50×10=500个段落 |
+| 存档最多5个 | 每个约5KB，总计25KB，localStorage 5MB绰绰有余 |
+| 存档自动命名优先级 | 万灵>化境>龙吟>化灵>百灵>封神>融灵>灵涌>墨灵>初墨 |
+| commitNarrativeProgress在enter时调用 | EndScene.enter时立即持久化跨局数据，确保刷新不丢失 |
+| 里程碑叙事用✦前缀 | 区别于普通叙事提示，金色调强化成就感 |
 
 ## 下一步
 

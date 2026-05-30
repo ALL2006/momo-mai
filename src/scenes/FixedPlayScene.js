@@ -52,12 +52,10 @@ export class FixedPlayScene extends PlayScene {
   update(dt, input) {
     // 强制Camera保持在固定位置
     if (this._camera) {
-      this._camera._scale = 1;
-      this._camera._offsetX = 0;
-      this._camera._offsetY = 0;
+      this._camera.scale = 1;
+      this._camera.offsetX = 0;
+      this._camera.offsetY = 0;
       this._camera._targetScale = 1;
-      this._camera._targetOffsetX = 0;
-      this._camera._targetOffsetY = 0;
     }
 
     // 跳过双指缩放处理
