@@ -6,6 +6,7 @@
  *              行为状态机：born(1s膨胀) → idle(原地浮动+呼吸) → wander(向外漫游) → idle
  *              点击墨灵触发「欢喜」反应：弹跳缩放 + 亮度闪烁
  *              墨灵总数>=3时解锁金墨
+ *              融合系统：两墨灵距离过近时自动融合为更高稀有度的墨灵
  *              图片预加载：构造时加载7张PNG，失败时静默降级为代码绘制fallback
  * @exports SpiritManager
  * @dependencies config, constants, eventBus
@@ -108,6 +109,15 @@ export class SpiritManager {
      * @type {Map<string, HTMLImageElement>}
      */
     this._images = new Map();
+
+    /**
+     * 融合动画列表
+     * @type {Array<{x:number, y:number, startTime:number, inkType:string}>}
+     */
+    this._fusionAnims = [];
+
+    /** 上次融合时间（防止短时间内连续融合） */
+    this._lastFusionTime = 0;
 
     /** 预加载墨灵图片 */
     this._preloadImages();
@@ -260,6 +270,9 @@ export class SpiritManager {
 
     // 检查是否解锁金墨
     this._checkUnlockJin();
+
+    // 返回墨灵类型（供外部计算分数）
+    return spiritType;
   }
 
   // ──────────────────────────────────────────
@@ -401,8 +414,177 @@ export class SpiritManager {
       }
     }
 
+    // 融合检测（优先于排斥力——距离很近时融合而非推开）
+    this._checkFusion();
     // 墨灵间排斥力——防止扎堆
     this._updateRepulsion();
+    // 更新融合动画
+    this._updateFusionAnims();
+  }
+
+  // ──────────────────────────────────────────
+  //  融合系统
+  // ──────────────────────────────────────────
+
+  /**
+   * 融合检测——遍历所有墨灵对，距离过近时触发融合
+   * 融合后产生更高稀有度的墨灵（★+★→★★, ★★+★★→★★★, ★★★+→★★★★）
+   * 每帧最多触发一次融合，且需要2秒冷却时间
+   */
+  _checkFusion() {
+    const spirits = this._spirits;
+    if (spirits.length < 2) return;
+
+    // 冷却检查：距上次融合至少2秒
+    const now = performance.now() / 1000;
+    if (now - this._lastFusionTime < 2.0) return;
+
+    const triggerDist = config.fusion ? config.fusion.triggerDist : 22;
+
+    for (let i = 0; i < spirits.length; i++) {
+      for (let j = i + 1; j < spirits.length; j++) {
+        const a = spirits[i];
+        const b = spirits[j];
+        // born阶段不参与融合
+        if (a.phase === 'born' || b.phase === 'born') continue;
+        // ★★★★不参与融合（已是最顶级）
+        if (a.spiritConf.rarity >= 4 && b.spiritConf.rarity >= 4) continue;
+
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+
+        if (dist < triggerDist) {
+          this._performFusion(a, b);
+          return; // 每帧最多一次融合
+        }
+      }
+    }
+  }
+
+  /**
+   * 执行融合——移除两个墨灵，在中间位置创建更高稀有度的新墨灵
+   * 融合规则：max(稀有度A, 稀有度B) + 1，上限★★★★
+   * @param {Spirit} a
+   * @param {Spirit} b
+   */
+  _performFusion(a, b) {
+    // 融合位置（两点中间）
+    const mx = (a.x + b.x) / 2;
+    const my = (a.y + b.y) / 2;
+
+    // 新稀有度 = max(a,b) + 1，上限4
+    const maxRarity = Math.max(a.spiritConf.rarity, b.spiritConf.rarity);
+    const newRarity = Math.min(maxRarity + 1, 4);
+
+    // 随机选取该稀有度的墨灵类型
+    const newType = this._randomTypeByRarity(newRarity);
+    const inkType = SPIRIT_CONFIG[newType].inkType;
+
+    // 记录融合动画
+    const now = performance.now() / 1000;
+    this._fusionAnims.push({ x: mx, y: my, startTime: now, inkType });
+    this._lastFusionTime = now;
+
+    // 移除原始墨灵
+    const idxA = this._spirits.indexOf(a);
+    if (idxA >= 0) this._spirits.splice(idxA, 1);
+    const idxB = this._spirits.indexOf(b);
+    if (idxB >= 0) this._spirits.splice(idxB, 1);
+
+    // 创建融合后的新墨灵（跳过born动画，直接idle）
+    const fused = new Spirit(mx, my, newType, now, mx, my);
+    fused.phase = 'idle';
+    fused.age = this._cfg.bornDuration;
+    this._spirits.push(fused);
+
+    // 触发融合事件（PlayScene 监听用于加分+粒子特效）
+    eventBus.emit(EVENTS.SPIRIT_FUSION, {
+      x: mx, y: my,
+      newType, newRarity, inkType,
+    });
+
+    // 融合可能触发金墨解锁
+    this._checkUnlockJin();
+  }
+
+  /**
+   * 根据稀有度随机选取一个墨灵类型
+   * @param {number} rarity - 目标稀有度
+   * @returns {string} SPIRIT_TYPES枚举值
+   */
+  _randomTypeByRarity(rarity) {
+    const types = [];
+    for (const [type, conf] of Object.entries(SPIRIT_CONFIG)) {
+      if (conf.rarity === rarity) types.push(type);
+    }
+    return types.length > 0
+      ? types[Math.floor(Math.random() * types.length)]
+      : SPIRIT_TYPES.MOYU;
+  }
+
+  /**
+   * 更新融合动画——移除过期的动画
+   */
+  _updateFusionAnims() {
+    const now = performance.now() / 1000;
+    const dur = config.fusion ? config.fusion.animDuration : 0.6;
+    this._fusionAnims = this._fusionAnims.filter(f => (now - f.startTime) < dur + 0.5);
+  }
+
+  /**
+   * 渲染融合动画——金色扩散光环 + 中心闪光
+   * @param {CanvasRenderingContext2D} ctx
+   */
+  _renderFusionAnims(ctx) {
+    if (this._fusionAnims.length === 0) return;
+
+    const now = performance.now() / 1000;
+    const dur = config.fusion ? config.fusion.animDuration : 0.6;
+
+    for (const f of this._fusionAnims) {
+      const elapsed = now - f.startTime;
+      const progress = Math.min(elapsed / dur, 1);
+      const inkConf = INK_CONFIG[f.inkType] || INK_CONFIG[INK_TYPES.XUAN];
+
+      ctx.save();
+      ctx.translate(f.x, f.y);
+
+      // 第1层：扩散光环（金色圆环由小变大）
+      const ringR = 35 * progress;
+      const alpha = 1 - progress;
+      ctx.globalAlpha = alpha * 0.6;
+      ctx.strokeStyle = '#FFD700';
+      ctx.lineWidth = Math.max(0.5, 2.5 * (1 - progress));
+      ctx.shadowColor = '#FFD700';
+      ctx.shadowBlur = 12;
+      ctx.beginPath();
+      ctx.arc(0, 0, ringR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // 第2层：延迟内环
+      if (progress > 0.2) {
+        const p2 = (progress - 0.2) / 0.8;
+        ctx.globalAlpha = (1 - p2) * 0.4;
+        ctx.lineWidth = Math.max(0.5, 1.5 * (1 - p2));
+        ctx.beginPath();
+        ctx.arc(0, 0, 22 * p2, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // 第3层：中心闪光（前30%时段亮起）
+      if (progress < 0.3) {
+        const flashAlpha = 1 - progress / 0.3;
+        ctx.shadowBlur = 0;
+        ctx.globalAlpha = flashAlpha * 0.5;
+        ctx.fillStyle = '#FFD700';
+        ctx.beginPath();
+        ctx.arc(0, 0, Math.max(1, 8 * (1 - progress)), 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.restore();
+    }
   }
 
   /**
@@ -689,6 +871,9 @@ export class SpiritManager {
 
       ctx.restore();
     }
+
+    // ─── 融合动画渲染 ───
+    this._renderFusionAnims(ctx);
   }
 
   /**
@@ -993,5 +1178,7 @@ export class SpiritManager {
   clear() {
     this._spirits = [];
     this._jinUnlocked = false;
+    this._fusionAnims = [];
+    this._lastFusionTime = 0;
   }
 }

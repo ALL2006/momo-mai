@@ -18,7 +18,7 @@
 
 import { Scene } from '../core/Scene.js';
 import { config } from '../config.js';
-import { INK_TYPES, INK_CONFIG, EVENTS } from '../constants.js';
+import { INK_TYPES, INK_CONFIG, SPIRIT_CONFIG, EVENTS } from '../constants.js';
 import { eventBus } from '../eventBus.js';
 import { store } from '../store.js';
 import { Camera } from '../core/Camera.js';
@@ -146,8 +146,14 @@ export class PlayScene extends Scene {
       // 为回路创建气流墨滴（传递当前墨色，让墨滴颜色跟随墨色）
       this._qiFlow.addLoop(data, this._inkType);
 
-      // 在回路中心诞生墨灵（传入已有回路列表用于嵌套检测）
-      this._spiritMgr.spawnSpirit(data, this._inkType, this._loopDetector.getLoops());
+      // 在回路中心诞生墨灵（传入已有回路列表用于嵌套检测），获取墨灵类型
+      const bornType = this._spiritMgr.spawnSpirit(data, this._inkType, this._loopDetector.getLoops());
+
+      // 积分计算：基础分 × 稀有度倍率
+      const rarity = SPIRIT_CONFIG[bornType] ? SPIRIT_CONFIG[bornType].rarity : 1;
+      const multiplier = config.scoring.rarityMultiplier[rarity] || 1;
+      const points = config.scoring.basePoints * multiplier;
+      store.addScore(points);
 
       // 计算回路中心坐标（用于粒子爆发）
       const nodes = data.loop.nodes;
@@ -164,8 +170,8 @@ export class PlayScene extends Scene {
       const inkConf = INK_CONFIG[this._inkType] || INK_CONFIG[INK_TYPES.XUAN];
       this._particleBurst.trigger(cx, cy, inkConf.color);
 
-      // 触发飘字特效（墨灵诞生位置）
-      this._floatText.trigger(cx, cy);
+      // 触发飘字特效（显示实际得分）
+      this._floatText.trigger(cx, cy, `+${points}`);
 
       // 播放回路闭合音
       this._audioMgr.playLoopClose();
@@ -186,11 +192,24 @@ export class PlayScene extends Scene {
         inkDistribution: this._spiritMgr.getInkDistribution(),
         spiritTypeDistribution: this._spiritMgr.getSpiritTypeDistribution(),
         discoveredTypes: this._spiritMgr.getDiscoveredTypes(),
+        duration: this._time,
       });
       // 动态导入并 push GuideScene（PlayScene 暂停）
       import('./GuideScene.js').then(({ GuideScene }) => {
         this.game.sceneManager.push(GuideScene);
       });
+    });
+
+    // 监听墨灵融合事件——加分+粒子特效+飘字
+    this._unsubFusion = eventBus.on(EVENTS.SPIRIT_FUSION, (data) => {
+      const fusionPoints = config.scoring.fusionBonus;
+      store.addScore(fusionPoints);
+      this._floatText.trigger(data.x, data.y, `融合 +${fusionPoints}`);
+      // 融合音效（复用诞生音）
+      this._audioMgr.playSpiritBorn();
+      // 融合粒子爆发
+      const inkConf = INK_CONFIG[data.inkType] || INK_CONFIG[INK_TYPES.XUAN];
+      this._particleBurst.trigger(data.x, data.y, inkConf.color);
     });
 
     // 生成宣纸纹理（离屏Canvas，一次性生成）
@@ -398,6 +417,8 @@ export class PlayScene extends Scene {
     this._finishBtn.render(ctx);
     this._guideBtn.render(ctx);
     this._inkBar.render(ctx);
+    // 分数HUD（顶部居中，金色）
+    this._renderScoreHUD(ctx);
   }
 
   // ──────────────────────────────────────────
@@ -543,6 +564,51 @@ export class PlayScene extends Scene {
   }
 
   // ──────────────────────────────────────────
+  //  分数HUD渲染
+  // ──────────────────────────────────────────
+
+  /**
+   * 渲染分数HUD——顶部居中，金色数字+微弱发光
+   * 只有分数>0时才显示，避免初始状态的干扰
+   * @param {CanvasRenderingContext2D} ctx
+   */
+  _renderScoreHUD(ctx) {
+    const score = store.get('score');
+    if (score <= 0) return;
+
+    ctx.save();
+    // 背景小胶囊（半透明深色）
+    const text = `${score}`;
+    ctx.font = 'bold 16px serif';
+    const textW = ctx.measureText(text).width;
+    const capsuleW = textW + 24;
+    const capsuleH = 28;
+    const capsuleX = (this.width - capsuleW) / 2;
+    const capsuleY = 8;
+
+    ctx.fillStyle = 'rgba(30,30,30,0.35)';
+    ctx.beginPath();
+    ctx.moveTo(capsuleX + capsuleH / 2, capsuleY);
+    ctx.lineTo(capsuleX + capsuleW - capsuleH / 2, capsuleY);
+    ctx.arcTo(capsuleX + capsuleW, capsuleY, capsuleX + capsuleW, capsuleY + capsuleH / 2, capsuleH / 2);
+    ctx.arcTo(capsuleX + capsuleW, capsuleY + capsuleH, capsuleX + capsuleW - capsuleH / 2, capsuleY + capsuleH, capsuleH / 2);
+    ctx.lineTo(capsuleX + capsuleH / 2, capsuleY + capsuleH);
+    ctx.arcTo(capsuleX, capsuleY + capsuleH, capsuleX, capsuleY + capsuleH / 2, capsuleH / 2);
+    ctx.arcTo(capsuleX, capsuleY, capsuleX + capsuleH / 2, capsuleY, capsuleH / 2);
+    ctx.closePath();
+    ctx.fill();
+
+    // 金色分数文字
+    ctx.fillStyle = '#FFD700';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.shadowColor = 'rgba(255,215,0,0.4)';
+    ctx.shadowBlur = 6;
+    ctx.fillText(text, this.width / 2, capsuleY + capsuleH / 2);
+    ctx.restore();
+  }
+
+  // ──────────────────────────────────────────
   //  场景流转
   // ──────────────────────────────────────────
 
@@ -554,7 +620,7 @@ export class PlayScene extends Scene {
     if (this._transitioning) return;
     this._transitioning = true;
 
-    // 写入统计到 store（含墨色分布+墨灵类型分布，供 EndScene/GuideScene 读取）
+    // 写入统计到 store（含墨色分布+墨灵类型分布+游戏时长，供 EndScene/GuideScene 读取）
     store.setStats({
       spiritCount: this._spiritMgr.getSpiritCount(),
       strokeCount: this._strokeCount,
@@ -562,6 +628,7 @@ export class PlayScene extends Scene {
       inkDistribution: this._spiritMgr.getInkDistribution(),
       spiritTypeDistribution: this._spiritMgr.getSpiritTypeDistribution(),
       discoveredTypes: this._spiritMgr.getDiscoveredTypes(),
+      duration: this._time,
     });
 
     // 触发事件
@@ -675,6 +742,12 @@ export class PlayScene extends Scene {
 
     ctx.fillStyle = inkConf.color;
 
+    // ─── 墨线动态效果：当前笔画（breathing=true）添加微弱发光 ───
+    if (breathing) {
+      ctx.shadowColor = inkConf.glowColor;
+      ctx.shadowBlur = 4;
+    }
+
     // ⓪ 起笔墨滴效果：起始点稍大的墨滴 + 3个溅射小点（模拟毛笔落纸的墨滴飞溅）
     {
       const fp = points[0];
@@ -774,6 +847,12 @@ export class PlayScene extends Scene {
     // 渐隐alpha关闭
     if (alpha < 1) {
       ctx.restore();
+    }
+
+    // 清除墨线发光效果（防止影响后续渲染）
+    if (breathing) {
+      ctx.shadowBlur = 0;
+      ctx.shadowColor = 'transparent';
     }
   }
 
@@ -895,6 +974,9 @@ export class PlayScene extends Scene {
     }
     if (this._unsubGuide) {
       this._unsubGuide();
+    }
+    if (this._unsubFusion) {
+      this._unsubFusion();
     }
     // 清理资源
     this._strokeMgr.clear();

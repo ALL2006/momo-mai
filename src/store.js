@@ -36,6 +36,8 @@ const defaultState = {
     spiritTypeDistribution: {},
     /** 已发现的墨灵类型列表 */
     discoveredTypes: [],
+    /** 游戏时长（秒） */
+    duration: 0,
   },
 };
 
@@ -105,6 +107,10 @@ class Store {
       // 兼容旧存档中缺少 discoveredTypes 的情况
       if (!this._state.stats.discoveredTypes) {
         this._state.stats.discoveredTypes = [];
+      }
+      // 兼容旧存档中缺少 duration 的情况
+      if (!this._state.stats.duration) {
+        this._state.stats.duration = 0;
       }
     }
   }

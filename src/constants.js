@@ -36,6 +36,12 @@ export const EVENTS = {
   GUIDE_OPEN: 'guide:open',
   GAME_END: 'game:end',
 
+  /** 墨灵融合 */
+  SPIRIT_FUSION: 'spirit:fusion',
+
+  /** 积分变化 */
+  SCORE_CHANGE: 'score:change',
+
   /** 输入 */
   INPUT_TAP: 'input:tap',
   INPUT_SWIPE: 'input:swipe',

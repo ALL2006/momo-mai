@@ -285,4 +285,30 @@ export const config = {
     /** 平滑过渡系数（0~1，越小越平滑） */
     smoothFactor: 0.15,
   },
+
+  /** 积分系统参数 */
+  scoring: {
+    /** 回路基础得分 */
+    basePoints: 10,
+    /** 稀有度倍率：★=×1, ★★=×3, ★★★=×8, ★★★★=×20 */
+    rarityMultiplier: { 1: 1, 2: 3, 3: 8, 4: 20 },
+    /** 融合额外奖励分数 */
+    fusionBonus: 25,
+    /** 评级阈值（从高到低） */
+    ratings: [
+      { grade: 'S', min: 150, color: '#FFD700' },
+      { grade: 'A', min: 80, color: '#C0C0C0' },
+      { grade: 'B', min: 40, color: '#CD7F32' },
+      { grade: 'C', min: 15, color: 'rgba(245,240,232,0.6)' },
+      { grade: 'D', min: 0, color: 'rgba(245,240,232,0.4)' },
+    ],
+  },
+
+  /** 融合参数 */
+  fusion: {
+    /** 融合触发距离（px，两墨灵中心距离小于此值时触发） */
+    triggerDist: 22,
+    /** 融合动画时长（秒） */
+    animDuration: 0.6,
+  },
 };
