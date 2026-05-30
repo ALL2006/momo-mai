@@ -9,6 +9,7 @@ export default defineConfig({
     emptyOutDir: true,
     assetsInlineLimit: 0,
     cssCodeSplit: false,
+    modulePreload: false,
     minify: 'terser',
     rollupOptions: {
       output: {

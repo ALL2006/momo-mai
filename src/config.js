@@ -201,6 +201,48 @@ export const config = {
     buttonRadius: 24,
   },
 
+  /** 飘字特效参数（墨灵诞生时"+1"上飘） */
+  floatText: {
+    /** 持续时间（秒） */
+    duration: 1.0,
+    /** 上飘距离（px） */
+    floatDist: 40,
+    /** 字体大小（px） */
+    fontSize: 18,
+    /** 文字颜色（金色） */
+    color: '#FFD700',
+    /** 发光颜色 */
+    glowColor: 'rgba(255,215,0,0.6)',
+    /** 发光模糊半径（shadowBlur） */
+    glowBlur: 8,
+  },
+
+  /** 图鉴面板参数 */
+  guideScene: {
+    /** 面板背景色（暗色宣纸质感） */
+    panelBg: 'rgba(30,28,25,0.92)',
+    /** 面板边框色 */
+    panelBorder: 'rgba(255,215,0,0.15)',
+    /** 面板圆角半径 */
+    panelRadius: 16,
+    /** 标题颜色 */
+    titleColor: 'rgba(245,240,232,0.9)',
+    /** 统计标签颜色 */
+    statsColor: 'rgba(245,240,232,0.65)',
+    /** 统计数值颜色（金色） */
+    statValueColor: 'rgba(255,215,0,0.85)',
+    /** 提示文字颜色 */
+    hintColor: 'rgba(245,240,232,0.35)',
+    /** 按钮背景色 */
+    buttonBg: 'rgba(245,240,232,0.08)',
+    /** 按钮边框色 */
+    buttonBorder: 'rgba(245,240,232,0.2)',
+    /** 按钮文字色 */
+    buttonTextColor: 'rgba(245,240,232,0.8)',
+    /** 按钮圆角半径 */
+    buttonRadius: 20,
+  },
+
   /** 调试模式 */
   debug: {
     enabled: false,

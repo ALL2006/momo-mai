@@ -22,7 +22,7 @@ const defaultState = {
     soundEnabled: true,
     musicEnabled: true,
   },
-  /** 游戏统计数据——PlayScene 写入，EndScene 读取 */
+  /** 游戏统计数据——PlayScene 写入，EndScene/GuideScene 读取 */
   stats: {
     /** 收集的墨灵数量 */
     spiritCount: 0,
@@ -30,6 +30,8 @@ const defaultState = {
     strokeCount: 0,
     /** 检测到的回路数量 */
     loopCount: 0,
+    /** 各墨色的墨灵数量分布 */
+    inkDistribution: {},
   },
 };
 
@@ -87,6 +89,10 @@ class Store {
       // 确保 stats 字段结构完整（兼容旧存档）
       if (!this._state.stats) {
         this._state.stats = { ...defaultState.stats };
+      }
+      // 兼容旧存档中缺少 inkDistribution 的情况
+      if (!this._state.stats.inkDistribution) {
+        this._state.stats.inkDistribution = {};
       }
     }
   }

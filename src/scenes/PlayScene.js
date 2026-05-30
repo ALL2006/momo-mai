@@ -4,12 +4,14 @@
  *              核心体验：手指在宣纸上画墨迹，端点自动连接，闭合回路触发墨灵诞生
  *              墨灵交互：点击墨灵触发欢喜反应（弹跳+亮度闪烁）
  *              粒子爆发：墨灵诞生时粒子散射
+ *              飘字特效：墨灵诞生时"+1"金色文字上飘
  *              音效系统：回路闭合音+诞生音+点击音（OscillatorNode程序生成）
  *              UI覆盖层：左上角完成按钮 + 右上角图鉴按钮 + 底部墨色栏
  *              性能优化：已完成笔画离屏Canvas缓存，跳过逐笔画重绘
- *              场景流转：完成按钮 → 写入统计 → EndScene → 再画一幅 → PlayScene
+ *              笔画特效：起笔墨滴 + 收笔渐隐
+ *              场景流转：完成按钮→EndScene / 图鉴按钮→GuideScene → 再画一幅→PlayScene
  * @exports PlayScene
- * @dependencies Scene, config, constants, eventBus, store, StrokeManager, ConnectionDetector, LoopDetector, QiFlowEngine, SpiritManager, InkBar, GuideButton, FinishButton, ParticleBurst, AudioManager
+ * @dependencies Scene, config, constants, eventBus, store, StrokeManager, ConnectionDetector, LoopDetector, QiFlowEngine, SpiritManager, InkBar, GuideButton, FinishButton, ParticleBurst, AudioManager, FloatText
  * @status complete
  */
 
@@ -28,6 +30,7 @@ import { GuideButton } from '../ui/GuideButton.js';
 import { FinishButton } from '../ui/FinishButton.js';
 import { ParticleBurst } from '../effects/ParticleBurst.js';
 import { AudioManager } from '../core/AudioManager.js';
+import { FloatText } from '../effects/FloatText.js';
 
 /** 回路光晕持续时间（秒） */
 const GLOW_DURATION = 0.8;
@@ -54,6 +57,9 @@ export class PlayScene extends Scene {
 
     /** @type {ParticleBurst} 粒子爆发效果——墨灵诞生时散射 */
     this._particleBurst = new ParticleBurst();
+
+    /** @type {FloatText} 飘字特效——墨灵诞生时"+1"金色文字上飘 */
+    this._floatText = new FloatText();
 
     /** @type {AudioManager} 音效管理器——OscillatorNode程序生成音效 */
     this._audioMgr = new AudioManager();
@@ -137,6 +143,9 @@ export class PlayScene extends Scene {
       const inkConf = INK_CONFIG[this._inkType] || INK_CONFIG[INK_TYPES.XUAN];
       this._particleBurst.trigger(cx, cy, inkConf.color);
 
+      // 触发飘字特效（墨灵诞生位置）
+      this._floatText.trigger(cx, cy);
+
       // 播放回路闭合音
       this._audioMgr.playLoopClose();
 
@@ -144,6 +153,21 @@ export class PlayScene extends Scene {
       setTimeout(() => {
         this._audioMgr.playSpiritBorn();
       }, 100);
+    });
+
+    // 监听图鉴按钮事件——写入统计到store，push GuideScene
+    this._unsubGuide = eventBus.on(EVENTS.GUIDE_OPEN, () => {
+      // 写入统计到 store（含墨色分布，供 GuideScene 读取）
+      store.setStats({
+        spiritCount: this._spiritMgr.getSpiritCount(),
+        strokeCount: this._strokeCount,
+        loopCount: this._loopCount,
+        inkDistribution: this._spiritMgr.getInkDistribution(),
+      });
+      // 动态导入并 push GuideScene（PlayScene 暂停）
+      import('./GuideScene.js').then(({ GuideScene }) => {
+        this.game.sceneManager.push(GuideScene);
+      });
     });
 
     // 生成宣纸纹理（离屏Canvas，一次性生成）
@@ -264,11 +288,12 @@ export class PlayScene extends Scene {
     this._qiFlow.update(dt);
     this._spiritMgr.update(dt, this._nodePositions);
     this._particleBurst.update(dt);
+    this._floatText.update(dt);
   }
 
   /**
    * 渲染层级（从底到顶）：
-   * 宣纸背景 → 缓存笔画 → 连接线 → 气流光点 → 墨灵 → 粒子爆发 → 回路光晕 → 当前笔画 → 完成按钮 → 图鉴按钮 → 墨色栏
+   * 宣纸背景 → 缓存笔画 → 连接线 → 气流光点 → 墨灵 → 粒子爆发 → 回路光晕 → 飘字 → 当前笔画 → 完成按钮 → 图鉴按钮 → 墨色栏
    *
    * @param {CanvasRenderingContext2D} ctx
    */
@@ -299,12 +324,15 @@ export class PlayScene extends Scene {
     // 7. 回路光晕特效
     this._renderGlows(ctx);
 
-    // 8. 当前正在画的笔画（实时反馈，不缓存）
+    // 8. 飘字特效（墨灵诞生时"+1"上飘）
+    this._floatText.render(ctx);
+
+    // 9. 当前正在画的笔画（实时反馈，不缓存）
     if (this._currentStroke) {
       this._renderStroke(ctx, this._currentStroke, true);
     }
 
-    // 9. UI覆盖层（从底到顶：完成按钮 → 图鉴按钮 → 墨色栏）
+    // 10. UI覆盖层（从底到顶：完成按钮 → 图鉴按钮 → 墨色栏）
     this._finishBtn.render(ctx);
     this._guideBtn.render(ctx);
     this._inkBar.render(ctx);
@@ -368,11 +396,12 @@ export class PlayScene extends Scene {
     if (this._transitioning) return;
     this._transitioning = true;
 
-    // 写入统计到 store
+    // 写入统计到 store（含墨色分布，供 EndScene/GuideScene 读取）
     store.setStats({
       spiritCount: this._spiritMgr.getSpiritCount(),
       strokeCount: this._strokeCount,
       loopCount: this._loopCount,
+      inkDistribution: this._spiritMgr.getInkDistribution(),
     });
 
     // 触发事件
@@ -456,6 +485,8 @@ export class PlayScene extends Scene {
    * - 每个采样点画一个圆（半径=该点宽度/2），保证连接平滑
    * - 相邻点之间画梯形，实现宽度渐变过渡
    * - 边缘叠加sin波动实现呼吸感（可关闭，用于离屏缓存）
+   * - 起笔墨滴：起始点稍大墨滴 + 3个溅射小点（模拟毛笔落纸）
+   * - 收笔渐隐：最后几个点透明度递减（模拟毛笔提离纸面，仅已完成笔画）
    *
    * @param {CanvasRenderingContext2D} ctx
    * @param {Object} stroke - 笔画数据 { points, inkType }
@@ -471,9 +502,37 @@ export class PlayScene extends Scene {
     // 不同墨色的呼吸差异化参数
     const variant = config.inkVariants[inkType] || config.inkVariants[INK_TYPES.XUAN];
 
+    // 收笔渐隐参数（仅已完成笔画，当前笔画无fade——笔还没收完）
+    const fadeLen = breathing ? 0 : Math.min(6, Math.max(2, Math.floor(points.length * 0.1)));
+    const fadeStart = points.length - fadeLen;
+
     ctx.fillStyle = inkConf.color;
 
-    // ① 每个点画圆，保证连接处平滑无断裂
+    // ⓪ 起笔墨滴效果：起始点稍大的墨滴 + 3个溅射小点（模拟毛笔落纸的墨滴飞溅）
+    {
+      const fp = points[0];
+      const dropR = Math.max(1.5, widths[0] * 0.55);
+      // 墨滴主体（比普通笔画点稍大的圆）
+      ctx.beginPath();
+      ctx.arc(fp.x, fp.y, dropR, 0, Math.PI * 2);
+      ctx.fill();
+      // 3个溅射小点（使用首点坐标做确定性角度偏移，缓存重建时保持一致）
+      const baseAngle = ((fp.x * 73 + fp.y * 137) % 628) / 100;
+      const splatDist = dropR * 2.8;
+      const splatR = Math.max(0.5, dropR * 0.2);
+      for (let j = 0; j < 3; j++) {
+        const angle = baseAngle + (Math.PI * 2 / 3) * j;
+        ctx.beginPath();
+        ctx.arc(
+          fp.x + Math.cos(angle) * splatDist,
+          fp.y + Math.sin(angle) * splatDist,
+          splatR, 0, Math.PI * 2
+        );
+        ctx.fill();
+      }
+    }
+
+    // ① 每个点画圆，保证连接处平滑无断裂（含收笔渐隐）
     for (let i = 0; i < points.length; i++) {
       const p = points[i];
       // 边缘呼吸波动（缓存模式下跳过）
@@ -482,12 +541,25 @@ export class PlayScene extends Scene {
         : 0;
       const r = Math.max(0.5, (widths[i] + breath) / 2);
 
+      // 收笔渐隐：最后 fadeLen 个点透明度二次衰减
+      const needsFade = fadeLen > 0 && i >= fadeStart;
+      if (needsFade) {
+        const fadeIdx = i - fadeStart;
+        const fadeAlpha = 1 - (fadeIdx / fadeLen) * (fadeIdx / fadeLen);
+        ctx.save();
+        ctx.globalAlpha *= fadeAlpha;
+      }
+
       ctx.beginPath();
       ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
       ctx.fill();
+
+      if (needsFade) {
+        ctx.restore();
+      }
     }
 
-    // ② 相邻点之间画梯形，实现宽度渐变的平滑过渡
+    // ② 相邻点之间画梯形，实现宽度渐变的平滑过渡（含收笔渐隐）
     for (let i = 1; i < points.length; i++) {
       const p0 = points[i - 1];
       const p1 = points[i];
@@ -503,6 +575,17 @@ export class PlayScene extends Scene {
       const r0 = Math.max(0.5, (widths[i - 1] + breath0) / 2);
       const r1 = Math.max(0.5, (widths[i] + breath1) / 2);
 
+      // 收笔渐隐：取两端点中较低的透明度
+      const needsFade = fadeLen > 0 && i >= fadeStart;
+      if (needsFade) {
+        const idx0 = Math.max(0, (i - 1) - fadeStart);
+        const idx1 = i - fadeStart;
+        const alpha0 = 1 - (idx0 / fadeLen) * (idx0 / fadeLen);
+        const alpha1 = 1 - (idx1 / fadeLen) * (idx1 / fadeLen);
+        ctx.save();
+        ctx.globalAlpha *= Math.min(alpha0, alpha1);
+      }
+
       // 计算垂直于线段方向的偏移
       const angle = Math.atan2(p1.y - p0.y, p1.x - p0.x);
       const perpX = Math.cos(angle + Math.PI / 2);
@@ -515,6 +598,10 @@ export class PlayScene extends Scene {
       ctx.lineTo(p0.x - perpX * r0, p0.y - perpY * r0);
       ctx.closePath();
       ctx.fill();
+
+      if (needsFade) {
+        ctx.restore();
+      }
     }
   }
 
@@ -634,6 +721,9 @@ export class PlayScene extends Scene {
     if (this._unsubLoop) {
       this._unsubLoop();
     }
+    if (this._unsubGuide) {
+      this._unsubGuide();
+    }
     // 清理资源
     this._strokeMgr.clear();
     this._connDetector.clear();
@@ -641,6 +731,7 @@ export class PlayScene extends Scene {
     this._qiFlow.clear();
     this._spiritMgr.clear();
     this._particleBurst.clear();
+    this._floatText.clear();
     this._audioMgr.dispose();
     this._inkBar = null;
     this._guideBtn = null;

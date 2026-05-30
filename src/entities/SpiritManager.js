@@ -326,6 +326,21 @@ export class SpiritManager {
   }
 
   /**
+   * 获取各墨色的墨灵数量分布
+   * 用于图鉴面板展示（GuideScene 读取）
+   * @returns {{xuan:number, zhu:number, qing:number, jin:number}}
+   */
+  getInkDistribution() {
+    const dist = { xuan: 0, zhu: 0, qing: 0, jin: 0 };
+    for (const s of this._spirits) {
+      if (dist[s.inkType] !== undefined) {
+        dist[s.inkType]++;
+      }
+    }
+    return dist;
+  }
+
+  /**
    * 检查是否应该解锁金墨
    * 墨灵总数>=unlockJinCount时触发（只触发一次）
    */
