@@ -1,7 +1,7 @@
 # 项目状态 — 墨脉 · 抖音AI创变者黑客松
 
 > 每轮AI会话结束后更新此文件。新AI启动时先读本文件。
-> 最后更新：2026-05-30（Session 016-B — 多模式扩展：4种游戏模式+模式选择界面）
+> 最后更新：2026-05-30（Session 017 — 构建验证+打包+服务器部署）
 
 ## 完成度：100%（产品建议全部完成）+ 叙事系统扩展 + 多模式扩展
 
@@ -162,8 +162,18 @@ UI覆盖层      ██████████ 100%  — 完成（图鉴按钮+
 | commitNarrativeProgress在enter时调用 | EndScene.enter时立即持久化跨局数据，确保刷新不丢失 |
 | 里程碑叙事用✦前缀 | 区别于普通叙事提示，金色调强化成就感 |
 
+## 部署工作流（Session 017 建立）
+
+| 步骤 | 命令 |
+|------|------|
+| 本地构建 | `npm run build` |
+| 推送构建产物 | `cd dist && git init && git add -A && git commit -m "deploy: xxx" && git branch -M deploy && git push -f origin deploy` |
+| 服务器拉取 | `sudo rm -rf /var/www/momo/* && cd /var/www/momo && git clone -b deploy --single-branch <repo> tmp && cp -r tmp/* . && rm -rf tmp && sudo chown -R www-data:www-data .` |
+| 线上地址 | https://www.masyun.site/momo/ |
+| 打包提交 | `npm run zip` → submit.zip (832KB) |
+
 ## 下一步
 
+→ **Session 018**：代码质量检查 + 真机效果验证
 → 比赛提交（海报+飞书文档+Demo视频）——非代码交付物
-→ 海报截止：5.30（今天）17:30
 → 作品硬性截止：5.31（明天）12:00
