@@ -408,9 +408,9 @@ export class MenuScene extends Scene {
       this._renderArchiveButton(ctx, width, height);
     }
 
-    // 11. 跨局墨脉长卷（菜单底部）
-    if (this._subtitleAlpha > 0.5 && this._totalScroll._segments.length > 0 && !this._converging) {
-      this._renderTotalScroll(ctx, width, height);
+    // 11. 墨脉旅程提示（菜单底部，简洁文字替代粗糙进度条）
+    if (this._subtitleAlpha > 0.5 && !this._converging) {
+      this._renderJourneyHint(ctx, width, height);
     }
 
     // 12. 存档面板（点击按钮后弹出）
@@ -704,26 +704,32 @@ export class MenuScene extends Scene {
   }
 
   /**
-   * 渲染跨局墨脉长卷（菜单底部一行）
+   * 渲染墨脉旅程提示（简洁文字，替代粗糙进度条）
    */
-  _renderTotalScroll(ctx, width, height) {
-    const scrollAlpha = Math.min((this._subtitleAlpha - 0.5) * 2, 1) * 0.6;
-    if (scrollAlpha <= 0) return;
+  _renderJourneyHint(ctx, width, height) {
+    const totalGames = store.get('narrative.gamesPlayed') || 0;
+    if (totalGames <= 0) return;
+
+    const alpha = Math.min((this._subtitleAlpha - 0.5) * 2, 1) * 0.4;
+    if (alpha <= 0) return;
 
     ctx.save();
-    ctx.globalAlpha = scrollAlpha;
+    ctx.globalAlpha = alpha;
 
-    // 标签
-    ctx.fillStyle = 'rgba(26,26,26,0.35)';
-    ctx.font = '9px serif';
+    // 细线装饰
+    const lineW = width * 0.25;
+    ctx.strokeStyle = 'rgba(196,149,58,0.15)';
+    ctx.lineWidth = 0.5;
+    ctx.beginPath();
+    ctx.moveTo(width / 2 - lineW, height * 0.67);
+    ctx.lineTo(width / 2 + lineW, height * 0.67);
+    ctx.stroke();
+
+    // 文字
+    ctx.fillStyle = 'rgba(26,26,26,0.3)';
+    ctx.font = '10px serif';
     ctx.textAlign = 'center';
-    ctx.fillText('墨脉旅程', width / 2, height * 0.68);
-
-    // 长卷
-    const scrollW = width * 0.72;
-    const scrollX = (width - scrollW) / 2;
-    const scrollY = height * 0.70;
-    this._totalScroll.render(ctx, scrollX, scrollY, scrollW, scrollAlpha);
+    ctx.fillText(`墨脉旅程 · 已历 ${totalGames} 局`, width / 2, height * 0.70);
 
     ctx.restore();
   }

@@ -196,22 +196,18 @@ export class InkScroll {
     this._roundRect(ctx, x, y, w, h, 4);
     ctx.fill();
 
-    // 轻微噪点纹理
+    // 柔和渐变（替代噪点，性能更优且视觉更干净）
     ctx.save();
     ctx.beginPath();
     this._roundRect(ctx, x, y, w, h, 4);
     ctx.clip();
 
-    const imgData = ctx.getImageData(Math.floor(x), Math.floor(y), Math.ceil(w), Math.ceil(h));
-    const data = imgData.data;
-    const strength = SCROLL_CONFIG.noiseStrength;
-    for (let i = 0; i < data.length; i += 16) { // 每4个像素处理一个（性能优化）
-      const noise = (Math.random() - 0.5) * strength;
-      data[i] = Math.min(255, Math.max(0, data[i] + noise));
-      data[i + 1] = Math.min(255, Math.max(0, data[i + 1] + noise));
-      data[i + 2] = Math.min(255, Math.max(0, data[i + 2] + noise));
-    }
-    ctx.putImageData(imgData, Math.floor(x), Math.floor(y));
+    const gradient = ctx.createLinearGradient(x, y, x, y + h);
+    gradient.addColorStop(0, 'rgba(245,240,232,0.03)');
+    gradient.addColorStop(0.5, 'rgba(245,240,232,0)');
+    gradient.addColorStop(1, 'rgba(0,0,0,0.08)');
+    ctx.fillStyle = gradient;
+    ctx.fillRect(x, y, w, h);
 
     ctx.restore();
   }

@@ -39,6 +39,16 @@ export class FixedPlayScene extends PlayScene {
     this._habitatHeight = fixedCfg.habitatHeight;
     this._habitatY = this.height - this._habitatHeight;
 
+    // ─── 墨灵图片预加载（栖息地缩略图用） ───
+    this._habitatImages = new Map();
+    for (const [type, conf] of Object.entries(SPIRIT_CONFIG)) {
+      if (conf.imagePath) {
+        const img = new Image();
+        img.src = conf.imagePath;
+        this._habitatImages.set(type, img);
+      }
+    }
+
     // ─── 监听墨灵诞生，添加到栖息地 ───
     this._unsubHabitatSpirit = eventBus.on('spirit:born', (data) => {
       // data 由 SpiritManager.spawnSpirit 触发后、PlayScene的LOOP_DETECTED里spawnSpirit返回bornType
@@ -163,15 +173,23 @@ export class FixedPlayScene extends PlayScene {
       // 墨灵颜色
       const inkConf = INK_CONFIG[spiritConf.inkType] || INK_CONFIG[INK_TYPES.XUAN];
 
-      // 发光
+      // 墨灵图片或彩色圆点
       ctx.save();
       ctx.shadowColor = inkConf.glowColor;
       ctx.shadowBlur = 4 + spiritConf.rarity * 3;
 
-      ctx.fillStyle = inkConf.color;
-      ctx.beginPath();
-      ctx.arc(x, y, r, 0, Math.PI * 2);
-      ctx.fill();
+      const img = this._habitatImages.get(s.type);
+      if (img && img.complete && img.naturalWidth > 0) {
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.clip();
+        ctx.drawImage(img, x - r, y - r, r * 2, r * 2);
+      } else {
+        ctx.fillStyle = inkConf.color;
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
 
       // 稀有度光环
       if (spiritConf.rarity >= 3) {

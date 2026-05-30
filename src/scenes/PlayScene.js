@@ -126,6 +126,9 @@ export class PlayScene extends Scene {
     /** 是否正在切换场景 */
     this._transitioning = false;
 
+    /** 返回按钮碰撞区域 */
+    this._backBtnArea = null;
+
     // ─── 叙事追踪 ───
     /** 首次回路是否已触发（本局） */
     this._firstLoopTriggered = false;
@@ -439,6 +442,26 @@ export class PlayScene extends Scene {
       this._checkStrokeFading();
     }
 
+    // ─── ⑦¾ 返回按钮检测 ───
+    if (input.justPressed && this._backBtnArea && !this._transitioning) {
+      const a = this._backBtnArea;
+      if (input.x >= a.x && input.x <= a.x + a.w && input.y >= a.y && input.y <= a.y + a.h) {
+        this._transitioning = true;
+        store.set('stats', {
+          spiritCount: this._spiritMgr.getSpiritCount(),
+          strokeCount: this._strokeCount,
+          loopCount: this._loopCount,
+          fusionCount: this._fusionCount,
+          duration: this._time,
+          discoveredTypes: this._spiritMgr.getDiscoveredTypes(),
+          spiritTypeDistribution: this._spiritMgr.getSpiritTypeDistribution(),
+        });
+        import('./MenuScene.js').then(({ MenuScene }) => {
+          this.game.sceneManager.change(MenuScene);
+        });
+      }
+    }
+
     // ─── ⑧ 更新子系统 ───
     this._qiFlow.update(dt);
     this._spiritMgr.update(dt, this._nodePositions);
@@ -468,6 +491,9 @@ export class PlayScene extends Scene {
       ctx.drawImage(this._paperCanvas, 0, 0);
     }
 
+    // ─── 动态背景墨纹（微弱流动感） ───
+    this._renderAmbientInk(ctx);
+
     // ─── 引导文字（UI层最底层，在camera变换之外） ───
     this._reveal.renderGuideText(ctx, this.width, this.height);
 
@@ -496,6 +522,8 @@ export class PlayScene extends Scene {
     ctx.restore();
 
     // ─── UI层 ───
+    // 返回按钮（左上角，✓按钮右侧）
+    this._renderBackBtn(ctx);
     this._finishBtn.render(ctx);
     this._guideBtn.render(ctx);
     this._inkBar.render(ctx);
@@ -975,6 +1003,66 @@ export class PlayScene extends Scene {
       this._strokeCacheDirty = true;
       this._forceFullCacheRebuild = true;
     }
+  }
+
+  /**
+   * 渲染返回按钮——左上角小圆形，✓按钮右侧
+   */
+  _renderBackBtn(ctx) {
+    const fCfg = config.finishButton;
+    const bR = fCfg.radius || 14;
+    const bX = (fCfg.margin || 12) + bR * 3 + 4;
+    const bY = (fCfg.margin || 12) + bR;
+
+    this._backBtnArea = { x: bX - bR, y: bY - bR, w: bR * 2, h: bR * 2 };
+
+    ctx.save();
+    ctx.globalAlpha = 0.45;
+
+    // 圆形背景
+    ctx.fillStyle = 'rgba(30,30,30,0.25)';
+    ctx.beginPath();
+    ctx.arc(bX, bY, bR, 0, Math.PI * 2);
+    ctx.fill();
+
+    // ← 箭头
+    ctx.fillStyle = 'rgba(245,240,232,0.8)';
+    ctx.font = `${Math.round(bR * 1.1)}px serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('←', bX, bY);
+
+    ctx.restore();
+  }
+
+  /**
+   * 渲染动态背景墨纹——缓慢流动的淡墨光斑，让画布"活"起来
+   */
+  _renderAmbientInk(ctx) {
+    const t = this._time;
+    const w = this.width;
+    const h = this.height;
+
+    ctx.save();
+    ctx.globalAlpha = 0.018;
+
+    // 3个缓慢漂移的墨斑
+    for (let i = 0; i < 3; i++) {
+      const cx = w * (0.2 + 0.3 * i) + Math.sin(t * 0.15 + i * 2.1) * 40;
+      const cy = h * (0.3 + 0.2 * i) + Math.cos(t * 0.12 + i * 1.7) * 30;
+      const r = 60 + Math.sin(t * 0.2 + i * 1.3) * 15;
+
+      const gradient = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+      gradient.addColorStop(0, 'rgba(26,26,26,0.15)');
+      gradient.addColorStop(0.6, 'rgba(26,26,26,0.05)');
+      gradient.addColorStop(1, 'rgba(26,26,26,0)');
+      ctx.fillStyle = gradient;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
   }
 
   _renderDynamicPoints(ctx) {

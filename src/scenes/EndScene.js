@@ -260,9 +260,12 @@ export class EndScene extends Scene {
     // 1.5 美化背景图（夜间水墨山水，叠加在纯色底之上）
     drawBgImage(ctx, this._bgEnd, 0, 0, width, height, 0.6);
 
-    // 2. 暗色宣纸纹理
+    // 2. 暗色宣纸纹理（低透明度，让背景图保持可见）
     if (this._paperCanvas) {
+      ctx.save();
+      ctx.globalAlpha = 0.12;
       ctx.drawImage(this._paperCanvas, 0, 0);
+      ctx.restore();
     }
 
     ctx.save();

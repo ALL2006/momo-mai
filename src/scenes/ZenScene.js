@@ -58,9 +58,13 @@ export class ZenScene extends PlayScene {
       this._screenshotBtnAlpha = Math.min(1, this._screenshotBtnAlpha + dt * 2);
     }
 
-    // ─── 覆盖：禁用双指缩放 ───
+    // ─── 覆盖：禁用双指缩放，锁定Camera ───
     input.resetPinchState();
     if (this._camera) {
+      this._camera.scale = 1;
+      this._camera.offsetX = 0;
+      this._camera.offsetY = 0;
+      this._camera._targetScale = 1;
       this._camera.update(dt);
     }
 
@@ -170,6 +174,17 @@ export class ZenScene extends PlayScene {
 
     // ─── 物理碰撞 ───
     this._updatePhysics(dt);
+
+    // ─── 返回按钮检测 ───
+    if (input.justPressed && this._backBtnArea && !this._transitioning) {
+      const a = this._backBtnArea;
+      if (input.x >= a.x && input.x <= a.x + a.w && input.y >= a.y && input.y <= a.y + a.h) {
+        this._transitioning = true;
+        import('./MenuScene.js').then(({ MenuScene }) => {
+          this.game.sceneManager.change(MenuScene);
+        });
+      }
+    }
   }
 
   render(ctx) {
@@ -203,6 +218,7 @@ export class ZenScene extends PlayScene {
     ctx.restore();
 
     // ─── UI层 ───
+    this._renderBackBtn(ctx);
     this._guideBtn.render(ctx);
     this._inkBar.render(ctx);
     // 不渲染墨量计

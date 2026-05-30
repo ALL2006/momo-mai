@@ -8,6 +8,7 @@
 
 import { Scene } from '../core/Scene.js';
 import { config } from '../config.js';
+import { loadBgImage, drawBgImage } from '../utils/bgImage.js';
 
 export class BootScene extends Scene {
   enter() {
@@ -20,6 +21,9 @@ export class BootScene extends Scene {
 
     // 无外部资源需要加载，300ms后标记就绪
     this._readyTimer = setTimeout(() => { this._ready = true; }, 300);
+
+    // ─── 美化背景图片 ───
+    this._bgBoot = loadBgImage('./assets/images/bg-boot.jpg');
   }
 
   update(dt) {
@@ -40,6 +44,9 @@ export class BootScene extends Scene {
     // 宣纸色背景
     ctx.fillStyle = config.canvas.bgColor;
     ctx.fillRect(0, 0, width, height);
+
+    // 美化背景图
+    drawBgImage(ctx, this._bgBoot, 0, 0, width, height, 0.7);
 
     // "墨脉" 标题
     ctx.fillStyle = 'rgba(26,26,26,0.7)';
