@@ -1,7 +1,7 @@
 # 项目状态 — 墨脉 · 抖音AI创变者黑客松
 
 > 每轮AI会话结束后更新此文件。新AI启动时先读本文件。
-> 最后更新：2026-05-30（Session 017 — 构建验证+打包+服务器部署）
+> 最后更新：2026-05-30（Session 019 — 多代理审计+P0/P1/P2修复）
 
 ## 完成度：100%（产品建议全部完成）+ 叙事系统扩展 + 多模式扩展
 
@@ -170,10 +170,30 @@ UI覆盖层      ██████████ 100%  — 完成（图鉴按钮+
 | 推送构建产物 | `cd dist && git init && git add -A && git commit -m "deploy: xxx" && git branch -M deploy && git push -f origin deploy` |
 | 服务器拉取 | `sudo rm -rf /var/www/momo/* && cd /var/www/momo && git clone -b deploy --single-branch <repo> tmp && cp -r tmp/* . && rm -rf tmp && sudo chown -R www-data:www-data .` |
 | 线上地址 | https://www.masyun.site/momo/ |
-| 打包提交 | `npm run zip` → submit.zip (832KB) |
+| 打包提交 | `npm run zip` → submit.zip (1.56MB) |
+
+## Session 019 审计修复记录
+
+### 已修复（10个）
+| # | 严重度 | 文件 | 修复 |
+|---|--------|------|------|
+| 1 | P0 | EndScene.js:186 | "再画一幅"跳MenuScene（原跳PlayScene） |
+| 2 | P1 | SpiritManager.js:575 | ★★★★融合 `&&` → `||` |
+| 3 | P1 | SpiritManager.js | sessionDiscoveredTypes Set只增不减 |
+| 4 | P1 | SpiritManager.js:1429 | getDiscoveredTypes从Set读 |
+| 5 | P1 | BootScene.js | exit清理setTimeout |
+| 6 | P1 | QiFlowEngine.js | 环形缓冲区零GC |
+| 7 | P1 | PlayScene.js:914 | _calcWidths缓存复用 |
+| 8 | P2 | Game.js:65 | dt防负值 |
+| 9 | P2 | EndScene.js:334 | hex颜色兼容 |
+| 10 | P2 | PlayScene.js:621 | score默认0 |
+
+### 未修复（有意跳过）
+- P1 shadowBlur热路径优化(3处) → 渲染重构风险大
+- P2/P3 防御性编码+体验优化 ~34处 → 不影响功能
 
 ## 下一步
 
-→ **Session 018**：代码质量检查 + 真机效果验证
+→ **Session 020**：shadowBlur性能优化 + 真机验证 + 最终提交
 → 比赛提交（海报+飞书文档+Demo视频）——非代码交付物
 → 作品硬性截止：5.31（明天）12:00
