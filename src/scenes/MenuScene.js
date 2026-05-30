@@ -282,6 +282,20 @@ export class MenuScene extends Scene {
     this._guideTouchStartY = 0;
     /** 是否正在拖动秘籍面板 */
     this._guideDragging = false;
+
+    // ─── 从序章/游戏返回时直接进入模式选择 ───
+    if (store.get('skipToModeSelect')) {
+      store.set('skipToModeSelect', false);
+      // 跳过开场动画，直接展示完成状态
+      this._time = INTRO.tapStart + 1;
+      this._dropY = this._dropTargetY;
+      this._spreadR = 45;
+      this._writeProgress = 1;
+      this._subtitleAlpha = 1;
+      this._tapAlpha = 1;
+      this._showModeSelect = true;
+      this._panelAlpha = 1;
+    }
   }
 
   /**
@@ -396,7 +410,8 @@ export class MenuScene extends Scene {
       } else {
         // 第一次点击
         const gamesPlayed = store.get('narrative.gamesPlayed') || 0;
-        if (gamesPlayed === 0) {
+        const prologueCompleted = store.get('prologueCompleted') || false;
+        if (gamesPlayed === 0 && !prologueCompleted) {
           // 首次用户：显示序章提示
           this._showProloguePrompt = true;
         } else {

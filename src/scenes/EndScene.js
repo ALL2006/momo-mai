@@ -18,7 +18,7 @@
 import { Scene } from '../core/Scene.js';
 import { store } from '../store.js';
 import { config } from '../config.js';
-import { SPIRIT_CONFIG, SPIRIT_ORDER, SPIRIT_TYPES } from '../constants.js';
+import { SPIRIT_CONFIG, SPIRIT_ORDER, SPIRIT_TYPES, ACHIEVEMENTS as PERSISTENT_ACHIEVEMENTS } from '../constants.js';
 import { InkScroll } from '../effects/InkScroll.js';
 import { SaveManager } from '../systems/SaveManager.js';
 import { loadBgImage, drawBgImage } from '../utils/bgImage.js';
@@ -41,6 +41,7 @@ const TIMELINE = {
   realmUp: 4.3,      // 境界提升提示（如有）
   autoSave: 4.4,     // 自动保存提示
   saveConfirm: 4.5,  // 存档确认步骤
+  persistentAch: 4.6, // 持久化成就弹窗
   button: 4.8,       // 按钮出现
 };
 
@@ -140,6 +141,19 @@ export class EndScene extends Scene {
     this._realmUpResult = this._progressResult;
     this._newMilestones = this._progressResult.newMilestones || [];
     this._realmName = store.getInkRealm().name;
+
+    // ─── 持久化成就检测 ───
+    this._newPersistentAchievements = this._checkPersistentAchievements();
+    this._achPopupIndex = 0; // 当前弹出的成就索引
+    this._achPopupTime = 0;  // 弹出动画时间
+
+    // 预加载成就图标（用于弹窗显示）
+    this._achImages = {};
+    for (const ach of PERSISTENT_ACHIEVEMENTS) {
+      const img = new Image();
+      img.src = `./assets/images/${ach.icon}.png`;
+      this._achImages[ach.id] = img;
+    }
 
     // 生成暗色宣纸纹理（离屏Canvas，一次性生成）
     this._generateDarkPaper();
@@ -354,6 +368,11 @@ export class EndScene extends Scene {
     // ─── 11. 存档确认卡片（替代旧的自动保存提示） ───
     if (t >= TIMELINE.saveConfirm && this._saveConfirmed) {
       this._renderSaveConfirm(ctx, width, height, cfg);
+    }
+
+    // ─── 11.5 持久化成就弹窗 ───
+    if (t >= TIMELINE.persistentAch && this._newPersistentAchievements && this._newPersistentAchievements.length > 0) {
+      this._renderPersistentAchPopup(ctx, width, height, cfg);
     }
 
     // ─── 12. 「再画一幅」按钮 ───
@@ -882,6 +901,166 @@ export class EndScene extends Scene {
 
       ctx.restore();
     }
+  }
+
+  /**
+   * 检查并解锁所有持久化成就
+   * 在 commitNarrativeProgress 之后调用（此时 totalScore 等已更新）
+   * @returns {array} 新解锁的成就定义对象
+   */
+  _checkPersistentAchievements() {
+    const gamesPlayed = store.getNarrative('gamesPlayed') || 0;
+    const totalSpiritCount = store.getTotalSpiritCount();
+    const totalScore = store.getNarrative('totalScore') || 0;
+    const sGradeCount = store.getNarrative('sGradeCount') || 0;
+    const discoveredAllTime = store.getNarrative('discoveredAllTime') || [];
+    const unlockedInks = store.getNarrative('unlockedInks') || ['xuan'];
+    const realmIndex = store.getInkRealmIndex();
+
+    const newlyUnlocked = [];
+
+    for (const ach of PERSISTENT_ACHIEVEMENTS) {
+      if (store.isAchievementUnlocked(ach.id)) continue;
+
+      let unlocked = false;
+
+      // 桥接已有里程碑
+      if (ach.unlockId && store.isMilestoneAchieved(ach.unlockId)) {
+        unlocked = true;
+      }
+
+      // 独立条件检测
+      if (ach.id === 'ach_first_loop' && totalSpiritCount >= 1) unlocked = true;
+      if (ach.id === 'ach_first_ink' && unlockedInks.length > 1) unlocked = true;
+      if (ach.id === 'ach_spirit_5' && discoveredAllTime.length >= 5) unlocked = true;
+      if (ach.id === 'ach_spirit_10' && discoveredAllTime.length >= 10) unlocked = true;
+      if (ach.id === 'ach_spirit_all' && discoveredAllTime.length >= 15) unlocked = true;
+      if (ach.id === 'ach_all_ink' && unlockedInks.length >= 7) unlocked = true;
+      if (ach.id === 'ach_spirit_500' && totalSpiritCount >= 500) unlocked = true;
+      if (ach.id === 'ach_games_1' && gamesPlayed >= 1) unlocked = true;
+      if (ach.id === 'ach_games_10' && gamesPlayed >= 10) unlocked = true;
+      if (ach.id === 'ach_games_50' && gamesPlayed >= 50) unlocked = true;
+
+      // 境界检测（使用实际 config 阈值）
+      // 御墨行者 = realm index 2 (threshold 500)
+      if (ach.id === 'ach_realm_3' && realmIndex >= 2) unlocked = true;
+      // 化境墨师 = realm index 4 (threshold 2000)
+      if (ach.id === 'ach_realm_4' && realmIndex >= 4) unlocked = true;
+      // 墨脉宗师 = realm index 5 (threshold 5000)
+      if (ach.id === 'ach_realm_5' && realmIndex >= 5) unlocked = true;
+      // 天墨之主 = realm index 7 (threshold 20000)
+      if (ach.id === 'ach_realm_7' && realmIndex >= 7) unlocked = true;
+
+      // ★墨灵全收集：rarity=1 的墨灵都已发现
+      if (ach.id === 'ach_star1_all') {
+        const star1Types = Object.keys(SPIRIT_CONFIG).filter(k => SPIRIT_CONFIG[k].rarity === 1);
+        if (star1Types.every(t => discoveredAllTime.includes(t))) unlocked = true;
+      }
+
+      if (unlocked) {
+        const result = store.unlockAchievement(ach.id);
+        if (result) newlyUnlocked.push(ach);
+      }
+    }
+
+    return newlyUnlocked;
+  }
+
+  /**
+   * 渲染持久化成就弹窗——金色卡片逐个弹出
+   */
+  _renderPersistentAchPopup(ctx, width, height, cfg) {
+    const achs = this._newPersistentAchievements;
+    if (!achs || achs.length === 0) return;
+
+    // 计算当前应该显示哪个成就（每个显示1.8秒）
+    const elapsed = this._time - TIMELINE.persistentAch;
+    if (elapsed < 0) return;
+
+    const showDuration = 1.8;
+    const fadeOutDur = 0.4;
+    const idx = Math.floor(elapsed / showDuration);
+    if (idx >= achs.length) return;
+
+    const ach = achs[idx];
+    const itemElapsed = elapsed - idx * showDuration;
+    const revealAlpha = Math.min(itemElapsed / 0.3, 1);
+    const holdEnd = showDuration - fadeOutDur;
+    const fadeOutAlpha = itemElapsed > holdEnd ? Math.max(0, 1 - (itemElapsed - holdEnd) / fadeOutDur) : 1;
+    const alpha = this._alpha * revealAlpha * fadeOutAlpha;
+    if (alpha <= 0) return;
+
+    // 弹窗位置（屏幕中上部）
+    const cardW = width * 0.72;
+    const cardH = 72;
+    const cardX = (width - cardW) / 2;
+    const cardY = height * 0.06;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+
+    // 金色光晕
+    const glowGrad = ctx.createRadialGradient(width / 2, cardY + cardH / 2, 0, width / 2, cardY + cardH / 2, cardW * 0.6);
+    glowGrad.addColorStop(0, 'rgba(196,149,58,0.12)');
+    glowGrad.addColorStop(1, 'rgba(196,149,58,0)');
+    ctx.fillStyle = glowGrad;
+    ctx.beginPath();
+    ctx.arc(width / 2, cardY + cardH / 2, cardW * 0.6, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 卡片背景
+    ctx.fillStyle = 'rgba(30,28,25,0.92)';
+    this._roundRect(ctx, cardX, cardY, cardW, cardH, 12);
+    ctx.fill();
+
+    // 金色边框
+    ctx.strokeStyle = 'rgba(255,215,0,0.4)';
+    ctx.lineWidth = 1.5;
+    this._roundRect(ctx, cardX, cardY, cardW, cardH, 12);
+    ctx.stroke();
+
+    // 成就图标
+    const iconSize = 40;
+    const iconX = cardX + 16;
+    const iconY = cardY + (cardH - iconSize) / 2;
+    const img = this._achImages[ach.id];
+    if (img && img.complete && img.naturalWidth > 0) {
+      ctx.drawImage(img, iconX, iconY, iconSize, iconSize);
+    } else {
+      // fallback：金色圆
+      ctx.fillStyle = 'rgba(255,215,0,0.3)';
+      ctx.beginPath();
+      ctx.arc(iconX + iconSize / 2, iconY + iconSize / 2, iconSize / 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // "成就解锁" 标签
+    ctx.fillStyle = 'rgba(255,215,0,0.6)';
+    ctx.font = '10px serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillText('✦ 成就解锁', iconX + iconSize + 12, cardY + 12);
+
+    // 成就名称（金色）
+    ctx.fillStyle = 'rgba(255,215,0,0.9)';
+    ctx.font = 'bold 16px serif';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(ach.name, iconX + iconSize + 12, cardY + 38);
+
+    // 成就描述（淡金色）
+    ctx.fillStyle = 'rgba(196,149,58,0.7)';
+    ctx.font = '11px serif';
+    ctx.textBaseline = 'top';
+    ctx.fillText(ach.desc, iconX + iconSize + 12, cardY + 52);
+
+    // 进度指示
+    ctx.fillStyle = 'rgba(245,240,232,0.3)';
+    ctx.font = '9px serif';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`${idx + 1}/${achs.length}`, cardX + cardW - 12, cardY + 14);
+
+    ctx.restore();
   }
 
   /**

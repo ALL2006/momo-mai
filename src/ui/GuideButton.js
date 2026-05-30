@@ -1,7 +1,7 @@
 /**
  * @module GuideButton
- * @description 右上角图鉴按钮——圆形半透明按钮，内含简化「书」图标
- *              点击触发 EVENTS.GUIDE_OPEN，用于未来打开图鉴面板
+ * @description 右上角图鉴按钮——圆形半透明按钮，内含图鉴图标图片
+ *              点击触发 EVENTS.GUIDE_OPEN，用于打开图鉴面板
  *              位置：右上角距边缘16px，碰撞区域比视觉大以方便触摸
  * @exports GuideButton
  * @dependencies config, constants, eventBus
@@ -33,6 +33,10 @@ export class GuideButton {
     this._visible = true;
     /** 弹出缩放系数（0=隐藏，1=正常显示，由RevealManager驱动） */
     this._scale = 1;
+
+    /** 图鉴图标图片 */
+    this._icon = new Image();
+    this._icon.src = './assets/images/icon-guide.png';
 
     this._layout();
   }
@@ -92,8 +96,7 @@ export class GuideButton {
   }
 
   /**
-   * 渲染图鉴按钮——半透明圆形背景 + 简化书本图标
-   * 图标：一个竖长方形 + 中间竖线（书脊），模拟合上的古书
+   * 渲染图鉴按钮——半透明圆形背景 + 图鉴图标图片
    *
    * @param {CanvasRenderingContext2D} ctx
    */
@@ -111,30 +114,11 @@ export class GuideButton {
     ctx.scale(this._scale, this._scale);
     ctx.translate(-this._cx, -this._cy);
 
-    // ① 半透明深色圆形背景
-    ctx.fillStyle = cfg.bgColor;
-    ctx.beginPath();
-    ctx.arc(this._cx, this._cy, r, 0, Math.PI * 2);
-    ctx.fill();
-
-    // ② 书本图标（简化：矩形+中线）
-    const iconW = r * 0.55;        // 书宽
-    const iconH = r * 0.72;        // 书高
-    const iconLeft = this._cx - iconW;
-    const iconTop = this._cy - iconH / 2;
-
-    ctx.strokeStyle = cfg.iconColor;
-    ctx.lineWidth = 1.5;
-    ctx.lineCap = 'round';
-
-    // 书本外框
-    ctx.strokeRect(iconLeft, iconTop, iconW * 2, iconH);
-
-    // 书脊（中间竖线）
-    ctx.beginPath();
-    ctx.moveTo(this._cx, iconTop);
-    ctx.lineTo(this._cx, iconTop + iconH);
-    ctx.stroke();
+    // 图鉴图标图片（透明背景，只显示图标实体）
+    if (this._icon.complete && this._icon.naturalWidth > 0) {
+      const iconR = r;
+      ctx.drawImage(this._icon, this._cx - iconR, this._cy - iconR, iconR * 2, iconR * 2);
+    }
 
     ctx.restore();
   }

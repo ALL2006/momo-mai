@@ -10,6 +10,7 @@
     "zip": "vite build && cd dist && zip -r ../submit.zip . && echo 'submit.zip ready'"
   },
   "devDependencies": {
+    "sharp": "^0.34.5",
     "terser": "^5.48.0",
     "vite": "^6"
   }

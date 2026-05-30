@@ -458,6 +458,9 @@ export class PrologueScene extends Scene {
 
   /** 退出到菜单 */
   _exitToMenu() {
+    // 标记序章已完成，并指示菜单直接显示模式选择面板
+    store.set('prologueCompleted', true);
+    store.set('skipToModeSelect', true);
     import('./MenuScene.js').then(({ MenuScene }) => {
       this.game.sceneManager.change(MenuScene);
     });

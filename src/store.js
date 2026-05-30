@@ -71,6 +71,8 @@ const defaultState = {
     discoveredAllTime: [],
     /** S级评价次数 */
     sGradeCount: 0,
+    /** 成就日志——所有已解锁的成就 [{id, time}] */
+    achievementLog: [],
     /** 每种墨灵的累计数量 { moyu: 15, moshe: 2, ... } */
     perSpiritCounts: {},
   },
@@ -346,6 +348,54 @@ class Store {
   /** 清空本局里程碑记录（新局开始时） */
   clearSessionMilestones() {
     this._sessionMilestones = new Set();
+  }
+
+  // ──────────────────────────────────────────
+  //  成就系统
+  // ──────────────────────────────────────────
+
+  /**
+   * 检查某个成就是否已解锁
+   * @param {string} achId - 成就id（ach_xxx）
+   * @returns {boolean}
+   */
+  isAchievementUnlocked(achId) {
+    const log = this._state.narrative.achievementLog || [];
+    return log.some(a => a.id === achId);
+  }
+
+  /**
+   * 解锁成就（持久化）
+   * @param {string} achId - 成就id
+   * @returns {object|null} 新解锁的成就对象，或null（已存在）
+   */
+  unlockAchievement(achId) {
+    if (!this._state.narrative.achievementLog) {
+      this._state.narrative.achievementLog = [];
+    }
+    if (this.isAchievementUnlocked(achId)) return null;
+    const entry = { id: achId, time: Date.now() };
+    this._state.narrative.achievementLog.push(entry);
+    this._save();
+    return entry;
+  }
+
+  /**
+   * 获取所有已解锁成就
+   * @returns {array}
+   */
+  getAchievementLog() {
+    return this._state.narrative.achievementLog || [];
+  }
+
+  /**
+   * 获取成就总数和已解锁数
+   * @returns {{ total: number, unlocked: number }}
+   */
+  getAchievementStats() {
+    const total = 20; // ACHIEVEMENTS.length
+    const unlocked = (this._state.narrative.achievementLog || []).length;
+    return { total, unlocked };
   }
 
   // ──────────────────────────────────────────
@@ -712,6 +762,10 @@ class Store {
       }
       if (!this._state.narrative.perSpiritCounts) {
         this._state.narrative.perSpiritCounts = {};
+      }
+      // 成就系统兼容旧存档
+      if (!this._state.narrative.achievementLog) {
+        this._state.narrative.achievementLog = [];
       }
       // 长卷数据兼容旧存档
       if (!this._state.scrollData) {

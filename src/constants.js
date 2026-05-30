@@ -383,6 +383,43 @@ export const MILESTONES = [
   { id: 'allSpirits', type: 'special', text: '万灵归位，你是真正的墨脉之主', level: '传说' },
 ];
 
+/**
+ * 成就常量表——20个持久化成就，按分类排列
+ * id: 唯一标识（ach_前缀）
+ * name: 显示名
+ * desc: 一行描述
+ * icon: 对应 public/assets/images/achievement-xxx.png 的 xxx 部分
+ * category: 分类（first/collect/realm/legend/journey）
+ * unlockId: (可选) 如果直接对应已有 MILESTONES 中的 id，则该里程碑已触发即可解锁
+ */
+export const ACHIEVEMENTS = [
+  // ─── 初见系列（5个） ───
+  { id: 'ach_first_loop', name: '首次闭合回路', desc: '画出生平第一个回路', icon: 'achievement-first-loop', category: 'first', unlockId: 'spirit_1' },
+  { id: 'ach_first_spirit', name: '墨灵初生', desc: '第一只墨灵从墨迹中苏醒', icon: 'achievement-first-spirit', category: 'first', unlockId: 'spirit_1' },
+  { id: 'ach_first_fusion', name: '融合之道', desc: '首次见证两只墨灵融合', icon: 'achievement-first-fusion', category: 'first', unlockId: 'fusion_1' },
+  { id: 'ach_first_ink', name: '新墨觉醒', desc: '首次解锁新墨色', icon: 'achievement-first-ink', category: 'first' },
+  { id: 'ach_first_s', name: '一局封神', desc: '首次获得S级评价', icon: 'achievement-first-s', category: 'first', unlockId: 'sGradeSingle' },
+  // ─── 收集系列（5个） ───
+  { id: 'ach_spirit_5', name: '五灵聚首', desc: '发现5种不同的墨灵', icon: 'achievement-spirit-5', category: 'collect' },
+  { id: 'ach_spirit_10', name: '十灵归位', desc: '发现10种不同的墨灵', icon: 'achievement-spirit-10', category: 'collect' },
+  { id: 'ach_spirit_all', name: '万灵图鉴', desc: '集齐全部15种墨灵', icon: 'achievement-spirit-all', category: 'collect', unlockId: 'allSpirits' },
+  { id: 'ach_all_ink', name: '七墨贯通', desc: '解锁全部7种墨色', icon: 'achievement-all-ink', category: 'collect' },
+  { id: 'ach_star1_all', name: '玄墨入门', desc: '集齐全部★墨灵', icon: 'achievement-star1-all', category: 'collect' },
+  // ─── 境界系列（4个） ───
+  { id: 'ach_realm_3', name: '墨师之路', desc: '达到"御墨行者"境界', icon: 'achievement-realm-3', category: 'realm' },
+  { id: 'ach_realm_4', name: '化境之师', desc: '达到"化境墨师"境界', icon: 'achievement-realm-4', category: 'realm' },
+  { id: 'ach_realm_5', name: '墨脉宗师', desc: '达到"墨脉宗师"境界', icon: 'achievement-realm-5', category: 'realm' },
+  { id: 'ach_realm_7', name: '天墨之主', desc: '达到最高境界"天墨之主"', icon: 'achievement-realm-7', category: 'realm' },
+  // ─── 传说系列（3个） ───
+  { id: 'ach_molong', name: '唤龙者', desc: '唤醒传说中的墨龙', icon: 'achievement-molong', category: 'legend', unlockId: 'rarity_4' },
+  { id: 'ach_triple_s', name: '三度化境', desc: '累计3次S级评价', icon: 'achievement-triple-s', category: 'legend', unlockId: 'sGradeTriple' },
+  { id: 'ach_spirit_500', name: '千灵之主', desc: '累计500只墨灵', icon: 'achievement-spirit-500', category: 'legend' },
+  // ─── 征程系列（3个） ───
+  { id: 'ach_games_1', name: '初墨之卷', desc: '完成第一局游戏', icon: 'achievement-games-1', category: 'journey' },
+  { id: 'ach_games_10', name: '十卷修行', desc: '完成10局游戏', icon: 'achievement-games-10', category: 'journey' },
+  { id: 'ach_games_50', name: '墨脉长卷', desc: '完成50局游戏', icon: 'achievement-games-50', category: 'journey' },
+];
+
 /** 渐进揭示阶段枚举 */
 export const REVEAL_STAGES = {
   /** 沉浸阶段——只有宣纸+引导文字 */
