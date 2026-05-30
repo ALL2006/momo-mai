@@ -198,8 +198,8 @@ export class GuideScene extends Scene {
 
       // ── 5. 15种墨灵列表 ──
       const listStartY = countY + 60;
-      const listSpacing = 24;
-      const iconSize = 12; // 缩略图半径
+      const listSpacing = 32;
+      const iconSize = 20; // 缩略图半径（40x40px显示）
 
       for (let i = 0; i < SPIRIT_ORDER.length; i++) {
         const spiritType = SPIRIT_ORDER[i];

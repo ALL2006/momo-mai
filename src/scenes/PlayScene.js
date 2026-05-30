@@ -104,6 +104,11 @@ export class PlayScene extends Scene {
       if (inkType === 'jin' && store.getNarrative('firstJinUnlockEver')) {
         store.markNarrativeDone('firstJinUnlockEver');
       }
+      // ─── 长卷数据写入：墨色解锁 ───
+      store.addScrollSegment({
+        type: 'inkUnlock',
+        inkType: inkType,
+      });
     });
 
     /** @type {Object|null} 当前正在画的笔画 */
@@ -128,6 +133,33 @@ export class PlayScene extends Scene {
 
     /** 返回按钮碰撞区域 */
     this._backBtnArea = null;
+
+    // ─── 返回按钮图片（btn-back.png + 白色背景透明化处理） ───
+    this._backBtnImgReady = false;
+    this._backBtnImg = new Image();
+    this._backBtnImg.onload = () => {
+      // 创建透明版本：将接近白色的像素设为透明
+      const c = document.createElement('canvas');
+      c.width = this._backBtnImg.naturalWidth;
+      c.height = this._backBtnImg.naturalHeight;
+      const cctx = c.getContext('2d');
+      cctx.drawImage(this._backBtnImg, 0, 0);
+      const imageData = cctx.getImageData(0, 0, c.width, c.height);
+      const data = imageData.data;
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i] > 230 && data[i + 1] > 230 && data[i + 2] > 230) {
+          data[i + 3] = 0; // alpha设为0
+        }
+      }
+      cctx.putImageData(imageData, 0, 0);
+      const transparentImg = new Image();
+      transparentImg.onload = () => {
+        this._backBtnImg = transparentImg;
+        this._backBtnImgReady = true;
+      };
+      transparentImg.src = c.toDataURL('image/png');
+    };
+    this._backBtnImg.src = './assets/images/btn-back.png';
 
     // ─── 叙事追踪 ───
     /** 首次回路是否已触发（本局） */
@@ -198,7 +230,9 @@ export class PlayScene extends Scene {
         this._particleBurst.trigger(cx, cy, inkConf.color);
       }
 
-      this._floatText.trigger(cx, cy, `+${points}`);
+      // 显示墨灵名称替代分数
+      const spiritName = SPIRIT_CONFIG[bornType] ? SPIRIT_CONFIG[bornType].name : '墨灵';
+      this._floatText.trigger(cx, cy, spiritName);
       this._audioMgr.playLoopClose();
       setTimeout(() => { this._audioMgr.playSpiritBorn(); }, 100);
 
@@ -222,12 +256,20 @@ export class PlayScene extends Scene {
         this._narrative.trigger(NARRATIVE_PROMPTS.molongBorn, INK_TYPES.JIN, this._time, 0.5);
       }
 
-      // ─── 长卷数据写入 ───
+      // ─── 长卷数据写入：墨灵诞生 ───
       store.addScrollSegment({
         type: 'spirit',
         inkType: this._inkType,
         spiritType: bornType,
         rarity,
+        position: { x: cx, y: cy },
+      });
+
+      // ─── 长卷数据写入：回路闭合（与墨灵同步记录） ───
+      store.addScrollSegment({
+        type: 'loop',
+        inkType: this._inkType,
+        rarity: 1,
         position: { x: cx, y: cy },
       });
 
@@ -255,7 +297,7 @@ export class PlayScene extends Scene {
     this._unsubFusion = eventBus.on(EVENTS.SPIRIT_FUSION, (data) => {
       const fusionPoints = config.scoring.fusionBonus;
       store.addScore(fusionPoints);
-      this._floatText.trigger(data.x, data.y, `融合 +${fusionPoints}`);
+      this._floatText.trigger(data.x, data.y, '融合');
       this._audioMgr.playSpiritBorn();
       const inkConf = INK_CONFIG[data.inkType] || INK_CONFIG[INK_TYPES.XUAN];
       this._particleBurst.trigger(data.x, data.y, inkConf.color);
@@ -360,7 +402,7 @@ export class PlayScene extends Scene {
         this._audioMgr.playSpiritTap();
       } else {
         // 开始新笔画
-        if (this._inkMeter.isDepleted()) return;
+        if (!this._zenInk && this._inkMeter.isDepleted()) return;
         const worldPt = this._camera.screenToWorld(input.x, input.y);
         this._currentStroke = {
           points: [{ x: worldPt.x, y: worldPt.y, time: this._time }],
@@ -426,7 +468,7 @@ export class PlayScene extends Scene {
     }
 
     // ─── ⑥½ 墨量耗尽自动结算 ───
-    if (this._inkMeter.isDepleted()) {
+    if (!this._zenInk && this._inkMeter.isDepleted()) {
       this._inkMeter.update(dt);
       if (this._inkMeter.shouldAutoEnd()) {
         this._triggerEnd();
@@ -588,6 +630,7 @@ export class PlayScene extends Scene {
   }
 
   _checkStrokeFading() {
+    if (this._zenNoFade) return;
     const strokes = this._strokeMgr.getStrokes();
     if (strokes.length === 0) return;
 
@@ -646,21 +689,25 @@ export class PlayScene extends Scene {
   // ──────────────────────────────────────────
 
   _renderScoreHUD(ctx, revealAlpha) {
-    const score = store.get('score') || 0;
-    if (score <= 0) return;
+    // 墨灵计数显示（小墨点+N，素色非金色）
+    const spiritCount = this._spiritMgr ? this._spiritMgr.getSpiritCount() : 0;
+    if (spiritCount <= 0) return;
 
     ctx.save();
     ctx.globalAlpha = revealAlpha;
 
-    const text = `${score}`;
-    ctx.font = 'bold 16px serif';
+    const text = `${spiritCount}`;
+    ctx.font = '13px serif';
     const textW = ctx.measureText(text).width;
-    const capsuleW = textW + 24;
-    const capsuleH = 28;
+    const dotR = 4;
+    const dotGap = 6;
+    const capsuleW = dotR * 2 + dotGap + textW + 16;
+    const capsuleH = 24;
     const capsuleX = (this.width - capsuleW) / 2;
     const capsuleY = 8;
 
-    ctx.fillStyle = 'rgba(30,30,30,0.35)';
+    // 半透明胶囊背景
+    ctx.fillStyle = 'rgba(30,30,30,0.25)';
     ctx.beginPath();
     ctx.moveTo(capsuleX + capsuleH / 2, capsuleY);
     ctx.lineTo(capsuleX + capsuleW - capsuleH / 2, capsuleY);
@@ -672,12 +719,20 @@ export class PlayScene extends Scene {
     ctx.closePath();
     ctx.fill();
 
-    ctx.fillStyle = '#FFD700';
-    ctx.textAlign = 'center';
+    // 小墨点
+    const dotX = capsuleX + 12;
+    const dotCY = capsuleY + capsuleH / 2;
+    ctx.fillStyle = 'rgba(26,26,26,0.6)';
+    ctx.beginPath();
+    ctx.arc(dotX, dotCY, dotR, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 墨灵数量（素色文字）
+    ctx.fillStyle = 'rgba(26,26,26,0.7)';
+    ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.shadowColor = 'rgba(255,215,0,0.4)';
-    ctx.shadowBlur = 6;
-    ctx.fillText(text, this.width / 2, capsuleY + capsuleH / 2);
+    ctx.fillText(text, dotX + dotR + dotGap, dotCY);
+
     ctx.restore();
   }
 
@@ -707,6 +762,26 @@ export class PlayScene extends Scene {
     // ─── 稀有度首次里程碑 ───
     if (rarity >= 2) {
       store.updateMaxRarity(rarity);
+
+      // ─── 长卷数据写入：稀有突破（≥3星） ───
+      if (rarity >= 3) {
+        const totalSpirits = store.getNarrative('totalSpiritCount') || 0;
+        // 利用最后诞生的墨灵位置（如果有的话）
+        const lastLoopNodes = this._glows.length > 0 ? this._glows[this._glows.length - 1].nodes : null;
+        let rx = this.width / 2, ry = this.height / 2;
+        if (lastLoopNodes && lastLoopNodes.length > 0) {
+          rx = 0; ry = 0;
+          for (const n of lastLoopNodes) { rx += n.x; ry += n.y; }
+          rx /= lastLoopNodes.length; ry /= lastLoopNodes.length;
+        }
+        store.addScrollSegment({
+          type: 'rare',
+          inkType: this._inkType,
+          rarity,
+          position: { x: rx, y: ry },
+        });
+      }
+
       for (const m of MILESTONES) {
         if (m.type === 'rarityFirst' && m.rarity === rarity) {
           if (store.checkAndRecordMilestone(m.id, m.text)) {
@@ -1006,7 +1081,7 @@ export class PlayScene extends Scene {
   }
 
   /**
-   * 渲染返回按钮——左上角小圆形，✓按钮右侧
+   * 渲染返回按钮——左上角小圆形，使用btn-back.png图片（带透明背景）
    */
   _renderBackBtn(ctx) {
     const fCfg = config.finishButton;
@@ -1019,18 +1094,29 @@ export class PlayScene extends Scene {
     ctx.save();
     ctx.globalAlpha = 0.45;
 
-    // 圆形背景
-    ctx.fillStyle = 'rgba(30,30,30,0.25)';
-    ctx.beginPath();
-    ctx.arc(bX, bY, bR, 0, Math.PI * 2);
-    ctx.fill();
+    if (this._backBtnImgReady) {
+      // 图片已加载且透明化完成——直接绘制图片
+      const imgSize = bR * 1.6;
+      ctx.drawImage(
+        this._backBtnImg,
+        bX - imgSize / 2,
+        bY - imgSize / 2,
+        imgSize,
+        imgSize
+      );
+    } else {
+      // fallback：Canvas绘制圆形+箭头
+      ctx.fillStyle = 'rgba(30,30,30,0.25)';
+      ctx.beginPath();
+      ctx.arc(bX, bY, bR, 0, Math.PI * 2);
+      ctx.fill();
 
-    // ← 箭头
-    ctx.fillStyle = 'rgba(245,240,232,0.8)';
-    ctx.font = `${Math.round(bR * 1.1)}px serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('←', bX, bY);
+      ctx.fillStyle = 'rgba(245,240,232,0.8)';
+      ctx.font = `${Math.round(bR * 1.1)}px serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('←', bX, bY);
+    }
 
     ctx.restore();
   }
