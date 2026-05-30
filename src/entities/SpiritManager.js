@@ -559,7 +559,19 @@ export class SpiritManager {
       }
 
       if (s.phase === 'idle' || s.phase === 'wander') {
-        renderY += Math.sin(globalTime * beh.floatFreq + s.breathPhase) * beh.floatAmp;
+        // 多层正弦浮动——叠加两个频率，产生更自然的飘动感
+        const float1 = Math.sin(globalTime * beh.floatFreq + s.breathPhase) * beh.floatAmp;
+        const float2 = Math.sin(globalTime * beh.floatFreq * 1.7 + s.breathPhase * 0.6) * beh.floatAmp * 0.3;
+        renderY += float1 + float2;
+        // 横向微漂——漫游方向垂直的正弦波，增加流动感
+        if (s.phase === 'wander') {
+          const waveAmp = cfg.wanderWaveAmp || 5;
+          const waveFreq = cfg.wanderWaveFreq || 3.0;
+          const perpAngle = s.angle + Math.PI / 2;
+          const wave = Math.sin(globalTime * waveFreq + s.breathPhase * 1.3) * waveAmp;
+          renderX += Math.cos(perpAngle) * wave;
+          renderY += Math.sin(perpAngle) * wave;
+        }
       }
 
       // 呼吸缩放（idle和wander时脉动）
@@ -924,6 +936,7 @@ export class SpiritManager {
   /**
    * 触发墨灵的「欢喜」反应
    * 弹跳缩放（1.0→1.3→0.9→1.0）+ 亮度闪烁（glowBlur 10→20→10）
+   * 连锁反应：附近的墨灵也会同步产生小幅反应，形成"涟漪"效果
    *
    * @param {Spirit} spirit - 目标墨灵
    * @param {number} globalTime - 全局时间（秒）
@@ -932,6 +945,18 @@ export class SpiritManager {
     if (!spirit || spirit.reacting) return;
     spirit.reacting = true;
     spirit.reactStart = globalTime;
+
+    // 连锁反应：附近墨灵同步产生欢喜反应（涟漪扩散感）
+    const chainRadius = this._cfg.chainReactRadius || 80;
+    for (const other of this._spirits) {
+      if (other === spirit || other.reacting || other.phase === 'born') continue;
+      const dx = other.x - spirit.x;
+      const dy = other.y - spirit.y;
+      if (dx * dx + dy * dy < chainRadius * chainRadius) {
+        other.reacting = true;
+        other.reactStart = globalTime;
+      }
+    }
   }
 
   /**

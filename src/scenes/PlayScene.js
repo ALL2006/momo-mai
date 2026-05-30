@@ -128,6 +128,12 @@ export class PlayScene extends Scene {
     /** 缓存中已渲染的笔画数量（用于判断是否需要更新） */
     this._cachedStrokeCount = 0;
 
+    // ─── 笔画渐隐系统 ───
+    /** 上次渐隐检查时间（秒），用于定期触发缓存重建 */
+    this._lastFadeCheck = 0;
+    /** 是否需要全量重建缓存（渐隐导致alpha变化时需要） */
+    this._forceFullCacheRebuild = false;
+
     // 监听回路检测事件——添加光晕特效 + 气流光点 + 墨灵诞生 + 粒子爆发 + 音效 + 统计
     this._unsubLoop = eventBus.on(EVENTS.LOOP_DETECTED, (data) => {
       // 统计：回路+1
@@ -137,8 +143,8 @@ export class PlayScene extends Scene {
         nodes: data.nodes,
         startTime: this._time,
       });
-      // 为回路创建气流光点
-      this._qiFlow.addLoop(data);
+      // 为回路创建气流墨滴（传递当前墨色，让墨滴颜色跟随墨色）
+      this._qiFlow.addLoop(data, this._inkType);
 
       // 在回路中心诞生墨灵（传入已有回路列表用于嵌套检测）
       this._spiritMgr.spawnSpirit(data, this._inkType, this._loopDetector.getLoops());
@@ -292,6 +298,8 @@ export class PlayScene extends Scene {
           this._currentStroke.points,
           this._currentStroke.inkType
         );
+        // 设置笔画创建时间（用于渐隐计算）
+        stroke.createdAt = this._time;
 
         // 统计：笔画+1
         this._strokeCount++;
@@ -320,6 +328,12 @@ export class PlayScene extends Scene {
     this._glows = this._glows.filter(
       g => (this._time - g.startTime) < GLOW_DURATION
     );
+
+    // ─── ⑦½ 笔画渐隐检查（每2秒检查一次，避免每帧检查） ───
+    if (this._time - this._lastFadeCheck > 2.0) {
+      this._lastFadeCheck = this._time;
+      this._checkStrokeFading();
+    }
 
     // ─── ⑧ 更新子系统 ───
     this._qiFlow.update(dt);
@@ -395,6 +409,7 @@ export class PlayScene extends Scene {
    * 缓存策略：将所有已完成笔画渲染到离屏Canvas，主循环直接drawImage
    * 缓存的笔画不含呼吸动画（静态渲染），当前笔画仍然实时渲染
    * 笔画缓存使用世界坐标（不受camera变换影响，render时由camera变换映射到屏幕）
+   * 渐隐笔画：alpha基于笔画年龄渐变，需要全量重建缓存
    *
    * 性能收益：50条笔画×100个采样点 → 从5000次arc/fill降到1次drawImage
    */
@@ -412,29 +427,119 @@ export class PlayScene extends Scene {
       this._strokeCache.height = CACHE_H;
       // 全量重建
       this._cachedStrokeCount = 0;
+      this._forceFullCacheRebuild = true;
     }
 
     const sctx = this._strokeCache.getContext('2d');
 
-    // 增量更新：只渲染新增的笔画（避免全量重绘）
-    if (this._cachedStrokeCount === 0) {
-      // 首次或resize后全量清除
+    // 渐隐需要全量重建（alpha变化时增量更新不够）
+    if (this._forceFullCacheRebuild) {
+      // 全量清除并重绘所有笔画
       sctx.clearRect(0, 0, CACHE_W, CACHE_H);
+      sctx.save();
+      sctx.translate(CACHE_OX, CACHE_OY);
+
+      for (let i = 0; i < strokes.length; i++) {
+        const alpha = this._calcStrokeAlpha(strokes[i]);
+        if (alpha > 0) {
+          this._renderStroke(sctx, strokes[i], false, alpha);
+        }
+      }
+
+      sctx.restore();
+      this._forceFullCacheRebuild = false;
+    } else {
+      // 增量更新：只渲染新增的笔画（避免全量重绘）
+      if (this._cachedStrokeCount === 0) {
+        // 首次或resize后全量清除
+        sctx.clearRect(0, 0, CACHE_W, CACHE_H);
+      }
+
+      // 偏移到世界原点位置——笔画世界坐标直接绘制，由偏移保证在缓存范围内
+      sctx.save();
+      sctx.translate(CACHE_OX, CACHE_OY);
+
+      // 渲染新增的笔画到缓存（静态，不含呼吸动画）
+      for (let i = this._cachedStrokeCount; i < strokes.length; i++) {
+        this._renderStroke(sctx, strokes[i], false);
+      }
+
+      sctx.restore();
     }
-
-    // 偏移到世界原点位置——笔画世界坐标直接绘制，由偏移保证在缓存范围内
-    sctx.save();
-    sctx.translate(CACHE_OX, CACHE_OY);
-
-    // 渲染新增的笔画到缓存（静态，不含呼吸动画）
-    for (let i = this._cachedStrokeCount; i < strokes.length; i++) {
-      this._renderStroke(sctx, strokes[i], false);
-    }
-
-    sctx.restore();
 
     this._cachedStrokeCount = strokes.length;
     this._strokeCacheDirty = false;
+  }
+
+  /**
+   * 检查笔画是否需要渐隐——定期调用
+   * 超过fadeDelay的笔画开始渐隐，超过fadeDelay+fadeDuration的完全消失
+   * 超过strokeMaxCount时最早的笔画加速渐隐
+   */
+  _checkStrokeFading() {
+    const strokes = this._strokeMgr.getStrokes();
+    if (strokes.length === 0) return;
+
+    const { strokeFadeDelay, strokeFadeDuration, strokeMaxCount } = config.ink;
+    const now = this._time;
+    let needsRebuild = false;
+    const expiredIds = new Set();
+
+    // 检查超过上限的笔画——最早的强制开始渐隐
+    if (strokes.length > strokeMaxCount) {
+      const excess = strokes.length - strokeMaxCount;
+      for (let i = 0; i < excess; i++) {
+        // 加速渐隐：把创建时间往前推，让它们更快消失
+        strokes[i].createdAt = Math.min(strokes[i].createdAt, now - strokeFadeDelay);
+      }
+    }
+
+    for (const s of strokes) {
+      const age = now - s.createdAt;
+      if (age > strokeFadeDelay) {
+        // 进入渐隐阶段 → 需要全量重建缓存（alpha在变化）
+        needsRebuild = true;
+        if (age > strokeFadeDelay + strokeFadeDuration) {
+          // 完全消失 → 标记删除
+          expiredIds.add(s.id);
+        }
+      }
+    }
+
+    // 删除完全消失的笔画
+    if (expiredIds.size > 0) {
+      this._strokeMgr.removeStrokesById(expiredIds);
+      // 需要重建连接检测（笔画变了，节点也变了）
+      const allNodes = this._strokeMgr.getNodes();
+      const result = this._connDetector.detect(allNodes);
+      this._nodePositions.clear();
+      for (const node of allNodes) {
+        this._nodePositions.set(node.id, { x: node.x, y: node.y });
+      }
+      this._loopDetector.detect(result.adjacency, this._nodePositions);
+      needsRebuild = true;
+    }
+
+    if (needsRebuild) {
+      this._forceFullCacheRebuild = true;
+      this._strokeCacheDirty = true;
+    }
+  }
+
+  /**
+   * 计算笔画的渐隐alpha值
+   * @param {Object} stroke - 笔画对象
+   * @returns {number} alpha值 0~1
+   */
+  _calcStrokeAlpha(stroke) {
+    if (!stroke.createdAt) return 1;
+    const age = this._time - stroke.createdAt;
+    const { strokeFadeDelay, strokeFadeDuration } = config.ink;
+    if (age <= strokeFadeDelay) return 1;
+    if (age >= strokeFadeDelay + strokeFadeDuration) return 0;
+    // 缓出曲线：开始慢，结束快（笔画消失感更自然）
+    const t = (age - strokeFadeDelay) / strokeFadeDuration;
+    return 1 - t * t;
   }
 
   // ──────────────────────────────────────────
@@ -546,10 +651,17 @@ export class PlayScene extends Scene {
    * @param {CanvasRenderingContext2D} ctx
    * @param {Object} stroke - 笔画数据 { points, inkType }
    * @param {boolean} breathing - 是否启用呼吸动画（true=实时渲染，false=缓存渲染）
+   * @param {number} [alpha=1] - 整体透明度（渐隐系统使用）
    */
-  _renderStroke(ctx, stroke, breathing = true) {
+  _renderStroke(ctx, stroke, breathing = true, alpha = 1) {
     const points = stroke.points;
     if (points.length < 2) return;
+
+    // 渐隐alpha：如果笔画正在淡出，整体降低透明度
+    if (alpha < 1) {
+      ctx.save();
+      ctx.globalAlpha *= alpha;
+    }
 
     const widths = this._calcWidths(points);
     const inkType = stroke.inkType || INK_TYPES.XUAN;
@@ -657,6 +769,11 @@ export class PlayScene extends Scene {
       if (needsFade) {
         ctx.restore();
       }
+    }
+
+    // 渐隐alpha关闭
+    if (alpha < 1) {
+      ctx.restore();
     }
   }
 
@@ -797,5 +914,7 @@ export class PlayScene extends Scene {
     this._paperCanvas = null;
     this._strokeCache = null;
     this._camera = null;
+    this._forceFullCacheRebuild = false;
+    this._lastFadeCheck = 0;
   }
 }

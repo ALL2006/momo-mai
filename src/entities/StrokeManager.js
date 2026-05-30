@@ -13,6 +13,42 @@ import { config } from '../config.js';
 let _nextId = 0;
 
 /**
+ * 路径平滑——Chaikin角切割算法
+ * 每次迭代将每个线段切成两段（3/4和1/4处取点），使拐点变得圆润
+ * 保留首尾点不移动，内部点向曲线内缩
+ *
+ * @param {Array<{x:number, y:number, time:number}>} points - 原始采样点
+ * @param {number} iterations - 迭代次数（2次=柔和曲线）
+ * @returns {Array<{x:number, y:number, time:number}>} 平滑后的点列表
+ */
+function smoothPath(points, iterations) {
+  if (points.length <= 3 || iterations <= 0) return points;
+
+  let result = points;
+  for (let iter = 0; iter < iterations; iter++) {
+    const smoothed = [result[0]]; // 保留起点
+    for (let i = 0; i < result.length - 1; i++) {
+      const p0 = result[i];
+      const p1 = result[i + 1];
+      // Chaikin: 在3/4和1/4处插入两个新点
+      smoothed.push({
+        x: p0.x * 0.75 + p1.x * 0.25,
+        y: p0.y * 0.75 + p1.y * 0.25,
+        time: p0.time * 0.75 + p1.time * 0.25,
+      });
+      smoothed.push({
+        x: p0.x * 0.25 + p1.x * 0.75,
+        y: p0.y * 0.25 + p1.y * 0.75,
+        time: p0.time * 0.25 + p1.time * 0.75,
+      });
+    }
+    smoothed.push(result[result.length - 1]); // 保留终点
+    result = smoothed;
+  }
+  return result;
+}
+
+/**
  * 从原始采样点中提取关键节点
  * 算法：起点必取 + 终点必取 + 中间按方向变化>阈值取拐点
  *
@@ -106,19 +142,30 @@ export class StrokeManager {
 
   /**
    * 添加一条新笔画
-   * 从原始采样点中提取节点，构建笔画对象
+   * 从原始采样点中提取节点，应用路径平滑后构建笔画对象
+   * 平滑使用Chaikin角切割算法，使拐点圆润自然
    *
    * @param {Array<{x:number, y:number, time:number}>} points - 原始采样点
    * @param {string} inkType - 墨色类型
-   * @returns {Object} 笔画对象 { id, points, inkType, nodes }
+   * @returns {Object} 笔画对象 { id, points, inkType, nodes, createdAt }
    */
   addStroke(points, inkType) {
+    // 节点提取使用原始点（保持回路检测精度）
     const nodes = extractNodes(points);
+
+    // 路径平滑用于渲染——使拐点圆润
+    const smoothIterations = config.ink.smoothIterations || 0;
+    const renderPoints = smoothIterations > 0
+      ? smoothPath(points.map(p => ({ x: p.x, y: p.y, time: p.time })), smoothIterations)
+      : points.map(p => ({ x: p.x, y: p.y, time: p.time }));
+
     const stroke = {
       id: ++_nextId,
-      points: points.map(p => ({ x: p.x, y: p.y, time: p.time })),
+      points: renderPoints,
       inkType,
       nodes,
+      /** 笔画创建时间（秒，由PlayScene设置） */
+      createdAt: 0,
     };
     this._strokes.push(stroke);
     return stroke;
@@ -160,6 +207,19 @@ export class StrokeManager {
    */
   get count() {
     return this._strokes.length;
+  }
+
+  /**
+   * 根据ID列表删除笔画
+   * 删除后返回被删除的笔画ID集合（供外部清理用）
+   *
+   * @param {Set<number>} ids - 要删除的笔画ID集合
+   * @returns {Set<number>} 实际被删除的ID
+   */
+  removeStrokesById(ids) {
+    if (ids.size === 0) return ids;
+    this._strokes = this._strokes.filter(s => !ids.has(s.id));
+    return ids;
   }
 
   /** 清空所有笔画 */

@@ -21,14 +21,14 @@ export const config = {
 
   /** 墨迹参数 */
   ink: {
-    /** 最细笔画宽度（速度快时） */
-    minWidth: 2,
-    /** 最粗笔画宽度（速度慢时） */
-    maxWidth: 12,
+    /** 最细笔画宽度（速度快时）— 模拟毛笔快拉笔锋 */
+    minWidth: 1.5,
+    /** 最粗笔画宽度（速度慢时）— 模拟毛笔按压 */
+    maxWidth: 16,
     /** 速度阈值（px/s），超过此速度笔画达到最细 */
-    speedThreshold: 800,
+    speedThreshold: 600,
     /** 宽度平滑系数（0~1，越小越平滑，越大越跟随原始值） */
-    widthSmooth: 0.35,
+    widthSmooth: 0.3,
     /** 默认墨色 RGBA */
     color: 'rgba(26,26,26,0.85)',
     /** 边缘呼吸波动幅度（px） */
@@ -37,6 +37,14 @@ export const config = {
     breathFreq: 2.5,
     /** 采样最小间距（px），小于此距离不记录新点 */
     minSampleDist: 2,
+    /** 路径平滑迭代次数（Chaikin角切割，2次=柔和曲线） */
+    smoothIterations: 2,
+    /** 笔画渐隐延迟（秒），完成后经过此时间开始淡出 */
+    strokeFadeDelay: 25,
+    /** 笔画渐隐持续时间（秒），从开始淡出到完全消失 */
+    strokeFadeDuration: 15,
+    /** 笔画数量上限，超过后最早的笔画加速渐隐 */
+    strokeMaxCount: 30,
   },
 
   /** 不同墨色的呼吸差异化参数 */
@@ -85,20 +93,24 @@ export const config = {
     targetFrameTime: 1000 / 60,
   },
 
-  /** 气流光点参数 */
+  /** 气流（脉）参数——墨滴沿回路脉动流动 */
   qi: {
-    /** 光点移动速度（px/s） */
-    speed: 60,
-    /** 每个回路产生的光点数 */
+    /** 墨滴移动速度（px/s） */
+    speed: 50,
+    /** 每个回路产生的墨滴数 */
     count: 3,
-    /** 光点半径（px） */
-    radius: 2.5,
+    /** 墨滴基础半径（px） */
+    radius: 3,
     /** 拖尾历史点数 */
-    trailLength: 4,
+    trailLength: 6,
     /** 发光模糊半径（shadowBlur） */
-    glowBlur: 6,
-    /** 光点发光颜色（RGBA） */
-    glowColor: 'rgba(255,215,0,0.7)',
+    glowBlur: 4,
+    /** 默认墨滴颜色（深墨色，会被回路墨色覆盖） */
+    glowColor: 'rgba(50,40,30,0.7)',
+    /** 心跳脉冲速度（Hz） */
+    pulseSpeed: 1.2,
+    /** 心跳脉冲幅度（半径倍数） */
+    pulseAmp: 0.35,
   },
 
   /** 墨灵参数 */
@@ -127,6 +139,12 @@ export const config = {
     exploreChance: 0.2,
     /** 墨灵间排斥力系数（防止扎堆） */
     repulsionStrength: 1.0,
+    /** 漫游时横向正弦波幅度（px，增加流动感） */
+    wanderWaveAmp: 5,
+    /** 漫游时横向正弦波频率 */
+    wanderWaveFreq: 3.0,
+    /** 点击连锁反应半径（px） */
+    chainReactRadius: 80,
     /** 外发光模糊半径（shadowBlur） */
     glowBlur: 10,
     /** 不同稀有度的发光强度 */
