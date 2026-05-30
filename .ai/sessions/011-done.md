@@ -49,10 +49,19 @@
 - born前半段(0~0.5): smoothstep从bornFrom飞入home
 - born后半段(0.5~1.0): 膨胀（保持原逻辑）
 
+### Bug修复: 缩放后区域无法画笔画 ✅
+- **问题根因**：笔画缓存canvas只有 designWidth×designHeight (375×812)，zoom out + pan 后笔画世界坐标超出此范围被裁剪
+- **修复**：缓存扩大为 3 倍尺寸 (1125×2436)，原点偏移 1 倍 (375, 812)
+  - 覆盖世界坐标 [-375, -812] 到 [750, 1624]
+  - `_ensureStrokeCache`: sctx.translate(CACHE_OX, CACHE_OY) 偏移绘制
+  - `render`: ctx.drawImage(cache, -CACHE_OX, -CACHE_OY) 补偿偏移
+- **新增常量**: `CACHE_SCALE=3`, `CACHE_W/H`, `CACHE_OX/OY`
+
 ## 构建结果
 - `npm run build`: ✅ 0 error 0 warning
 - `npm run zip`: ✅ 823KB (限制8MB)
 
 ## Git
 - commit: `8d6e4b9` feat: 墨灵全局分布+诞生飞入+稀有度视觉+画布缩放
+- commit: `cebb3e5` fix: 扩大笔画缓存覆盖缩放后的世界区域
 - push: ✅ origin/main
