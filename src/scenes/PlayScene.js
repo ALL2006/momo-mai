@@ -689,7 +689,7 @@ export class PlayScene extends Scene {
   // ──────────────────────────────────────────
 
   _renderScoreHUD(ctx, revealAlpha) {
-    // 墨灵计数显示（小墨点+N，素色非金色）
+    // 墨灵计数显示（墨晕图标+N，素色非金色）
     const spiritCount = this._spiritMgr ? this._spiritMgr.getSpiritCount() : 0;
     if (spiritCount <= 0) return;
 
@@ -697,12 +697,12 @@ export class PlayScene extends Scene {
     ctx.globalAlpha = revealAlpha;
 
     const text = `${spiritCount}`;
-    ctx.font = '13px serif';
+    ctx.font = '15px serif';
     const textW = ctx.measureText(text).width;
-    const dotR = 4;
-    const dotGap = 6;
-    const capsuleW = dotR * 2 + dotGap + textW + 16;
-    const capsuleH = 24;
+    const inkR = 6; // 墨晕半径（比原来的4px大）
+    const dotGap = 7;
+    const capsuleW = inkR * 2 + dotGap + textW + 18;
+    const capsuleH = 26;
     const capsuleX = (this.width - capsuleW) / 2;
     const capsuleY = 8;
 
@@ -719,19 +719,35 @@ export class PlayScene extends Scene {
     ctx.closePath();
     ctx.fill();
 
-    // 小墨点
-    const dotX = capsuleX + 12;
+    // 毛笔描边效果（微弱不规则边框）
+    ctx.strokeStyle = 'rgba(26,26,26,0.15)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    // 墨晕图标（径向渐变模拟墨滴晕开效果）
+    const dotX = capsuleX + 14;
     const dotCY = capsuleY + capsuleH / 2;
-    ctx.fillStyle = 'rgba(26,26,26,0.6)';
+    const inkGrad = ctx.createRadialGradient(dotX, dotCY, 0, dotX, dotCY, inkR);
+    inkGrad.addColorStop(0, 'rgba(26,26,26,0.7)');
+    inkGrad.addColorStop(0.5, 'rgba(26,26,26,0.35)');
+    inkGrad.addColorStop(1, 'rgba(26,26,26,0)');
+    ctx.fillStyle = inkGrad;
     ctx.beginPath();
-    ctx.arc(dotX, dotCY, dotR, 0, Math.PI * 2);
+    ctx.arc(dotX, dotCY, inkR, 0, Math.PI * 2);
     ctx.fill();
 
-    // 墨灵数量（素色文字）
-    ctx.fillStyle = 'rgba(26,26,26,0.7)';
+    // 中心小墨点（让墨晕有核心）
+    ctx.fillStyle = 'rgba(26,26,26,0.6)';
+    ctx.beginPath();
+    ctx.arc(dotX, dotCY, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 墨灵数量（素色文字，15px）
+    ctx.fillStyle = 'rgba(26,26,26,0.75)';
+    ctx.font = '15px serif';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText(text, dotX + dotR + dotGap, dotCY);
+    ctx.fillText(text, dotX + inkR + dotGap, dotCY);
 
     ctx.restore();
   }

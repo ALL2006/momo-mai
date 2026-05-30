@@ -169,19 +169,37 @@ export class InkMeter {
     ctx.save();
     ctx.globalAlpha = this._revealAlpha;
 
+    // ─── 0. 宣纸质感装饰边框 ───
+    const borderPad = 3;
+    ctx.strokeStyle = 'rgba(139,115,85,0.22)';
+    ctx.lineWidth = 1;
+    this._drawCapsule(ctx, barX - borderPad, barY - borderPad, barW + borderPad * 2, barH + borderPad * 2, barR + borderPad);
+    ctx.stroke();
+
     // ─── 1. 胶囊外壳（半透明深色） ───
-    ctx.fillStyle = 'rgba(30,30,30,0.25)';
+    ctx.fillStyle = 'rgba(30,30,30,0.18)';
     this._drawCapsule(ctx, barX, barY, barW, barH, barR);
     ctx.fill();
 
     // ─── 2. 墨汁填充（根据墨量比例） ───
-    const fillW = Math.max(barH, barW * ratio); // 最少显示一个圆（空时也有一点残墨）
+    const fillW = Math.max(barH, barW * ratio);
     const inkConf = INK_CONFIG[this._inkType] || INK_CONFIG['xuan'];
 
-    // 低墨量警告闪烁
-    let fillAlpha = 0.8;
-    if (ratio < cfg.warningRatio) {
-      fillAlpha = 0.5 + Math.sin(this._time * 6) * 0.3; // 快速闪烁
+    // 浓淡墨视觉状态
+    let fillAlpha = 0.75;
+    let glowEnabled = false;
+    if (ratio >= cfg.thickThreshold) {
+      // 浓墨：更深 + 微光
+      fillAlpha = 0.95;
+      glowEnabled = true;
+    } else if (ratio < cfg.thinThreshold) {
+      // 枯墨/淡墨：颜色变淡
+      fillAlpha = 0.35;
+      if (ratio < cfg.warningRatio) {
+        fillAlpha = 0.3 + Math.sin(this._time * 6) * 0.25;
+      }
+    } else if (ratio < cfg.warningRatio) {
+      fillAlpha = 0.5 + Math.sin(this._time * 6) * 0.3;
     }
 
     ctx.save();
@@ -189,19 +207,44 @@ export class InkMeter {
     this._drawCapsule(ctx, barX, barY, barW, barH, barR);
     ctx.clip();
 
+    // 浓墨微光层
+    if (glowEnabled) {
+      ctx.save();
+      ctx.globalAlpha = 0.2;
+      ctx.shadowColor = inkConf.glowColor;
+      ctx.shadowBlur = 8;
+      ctx.fillStyle = inkConf.glowColor;
+      ctx.fillRect(barX, barY, fillW, barH);
+      ctx.restore();
+    }
+
     // 墨汁填充色（使用当前墨色）
     ctx.globalAlpha = fillAlpha;
     ctx.fillStyle = inkConf.color;
     ctx.fillRect(barX, barY, fillW, barH);
 
-    // 液面波动效果（在填充区域的右边缘）
+    // 墨迹晕染（填充右边缘模糊扩散）
+    if (ratio > 0.05 && ratio < 0.98) {
+      const edgeX = barX + fillW;
+      ctx.save();
+      ctx.globalAlpha = fillAlpha * 0.25;
+      ctx.shadowColor = inkConf.color;
+      ctx.shadowBlur = 8;
+      ctx.fillStyle = inkConf.color;
+      ctx.fillRect(edgeX - 4, barY, 8, barH);
+      ctx.restore();
+    }
+
+    // 液面波动效果（增强版）
     if (ratio > 0.02 && ratio < 0.98) {
       const waveX = barX + fillW;
-      ctx.globalAlpha = fillAlpha * 0.4;
-      for (let i = 0; i < 3; i++) {
-        const waveOffset = Math.sin(this._time * 3 + i * 2) * 2;
+      for (let i = 0; i < 4; i++) {
+        const waveOffset = Math.sin(this._time * (2.5 + i * 0.5) + i * 1.8) * (2 + i * 0.5);
+        const waveR = 1.5 + i * 0.8;
+        ctx.globalAlpha = fillAlpha * (0.35 - i * 0.06);
+        ctx.fillStyle = inkConf.color;
         ctx.beginPath();
-        ctx.arc(waveX + waveOffset, barY + barH / 2, 2 + i, 0, Math.PI * 2);
+        ctx.arc(waveX + waveOffset, barY + barH / 2, waveR, 0, Math.PI * 2);
         ctx.fill();
       }
     }

@@ -11,6 +11,7 @@
 
 import { INK_CONFIG, INK_TYPES, SPIRIT_CONFIG, NARRATIVE_PROMPTS } from '../constants.js';
 import { loadBgImage, drawBgImage } from '../utils/bgImage.js';
+import { preloadTransparentSpiritImagesWithCache } from '../utils/imageUtils.js';
 
 /** 长卷渲染参数 */
 const SCROLL_CONFIG = {
@@ -99,7 +100,7 @@ export class InkScroll {
       inkUnlockJin:  loadBgImage('./assets/images/ink-unlock-jin.png'),
     };
 
-    // 墨灵图片（15种）
+    // 墨灵图片（15种，透明化处理）
     this._spiritImages = {};
     const spiritTypes = [
       'moyu','moshe','modie','molu','moxiong',
@@ -107,9 +108,19 @@ export class InkScroll {
       'mogui','mojing','mozhu','mofu',
       'mofeng','molong',
     ];
+    // 先用原图初始化，异步替换为透明图片
     for (const t of spiritTypes) {
       this._spiritImages[t] = loadBgImage(`./assets/images/spirit-${t}.png`);
     }
+    // 异步加载透明化图片替换原图
+    preloadTransparentSpiritImagesWithCache(SPIRIT_CONFIG).then(map => {
+      for (const [type, img] of map) {
+        this._spiritImages[type] = img;
+      }
+    });
+
+    /** 墨灵图标交互区域（render时填充，供外部读取） */
+    this._spiritIconAreas = [];
   }
 
   /**
@@ -182,6 +193,14 @@ export class InkScroll {
   startReveal() {
     this._revealY = 0;
     this._animating = true;
+  }
+
+  /**
+   * 获取墨灵图标交互区域（每次render后更新）
+   * @returns {array} [{x, y, w, h, spiritType}]
+   */
+  getSpiritIconAreas() {
+    return this._spiritIconAreas;
   }
 
   /**
@@ -366,6 +385,8 @@ export class InkScroll {
    */
   _renderSegments(ctx, contentX, contentY, contentW, visibleH) {
     const cfg = SCROLL_CONFIG;
+    // 每次渲染前清空交互区域
+    this._spiritIconAreas = [];
     let curY = contentY + cfg.borderHHeight; // 顶部细线边框后开始
 
     for (let i = 0; i < this._segments.length; i++) {
@@ -493,7 +514,8 @@ export class InkScroll {
     const iconX = cx + sealSize + 6;
     const iconSize = cfg.spiritIconSize;
     const spiritImg = seg.spiritType ? this._spiritImages[seg.spiritType] : null;
-    if (spiritImg && spiritImg._loaded && spiritImg.complete) {
+    const imgReady = spiritImg && (spiritImg._loaded || spiritImg.complete) && spiritImg.naturalWidth;
+    if (imgReady) {
       ctx.drawImage(spiritImg, iconX, cy - iconSize / 2, iconSize, iconSize);
     } else {
       // 占位小圆
@@ -517,6 +539,17 @@ export class InkScroll {
     ctx.fillStyle = cfg.goldColor;
     ctx.font = '10px serif';
     ctx.fillText(rarityLabel, textX, cy + 10);
+
+    // 追踪墨灵图标交互区域
+    if (seg.spiritType) {
+      this._spiritIconAreas.push({
+        x: iconX,
+        y: cy - iconSize / 2,
+        w: iconSize,
+        h: iconSize,
+        spiritType: seg.spiritType,
+      });
+    }
   }
 
   /**
@@ -872,5 +905,6 @@ export class InkScroll {
     this._animating = false;
     this._frameCanvas = null;
     this._frameDirty = true;
+    this._spiritIconAreas = [];
   }
 }

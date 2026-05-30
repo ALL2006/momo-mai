@@ -207,18 +207,18 @@ export const config = {
     hitRadius: 28,
   },
 
-  /** 完成按钮参数（左上角圆形按钮） */
+  /** 完成按钮参数（墨量条下方圆形按钮） */
   finishButton: {
     /** 按钮视觉半径（px） */
-    radius: 20,
+    radius: 22,
     /** 距边缘距离（px） */
     margin: 16,
     /** 背景色（半透明深色） */
-    bgColor: 'rgba(30,30,30,0.4)',
+    bgColor: 'rgba(30,30,30,0.35)',
     /** 图标颜色 */
-    iconColor: 'rgba(245,240,232,0.8)',
+    iconColor: 'rgba(245,240,232,0.85)',
     /** 碰撞半径 */
-    hitRadius: 28,
+    hitRadius: 32,
     /** 显示按钮所需的最少笔画数 */
     minStrokes: 1,
   },
@@ -352,7 +352,7 @@ export const config = {
     /** 提示文字Y位置（屏幕高度比例） */
     promptY: 0.28,
     /** 提示文字字体大小 */
-    promptFontSize: 18,
+    promptFontSize: 25,
     /** 提示文字发光模糊半径 */
     promptGlowBlur: 6,
   },

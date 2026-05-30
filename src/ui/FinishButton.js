@@ -43,12 +43,14 @@ export class FinishButton {
   }
 
   /**
-   * 计算按钮圆心位置——左上角距边缘margin
+   * 计算按钮圆心位置——墨量条下方
    */
   _layout() {
     const cfg = this._cfg;
+    const inkCfg = config.inkMeter;
     this._cx = cfg.margin + cfg.radius;
-    this._cy = cfg.margin + cfg.radius;
+    // 定位在墨量条底部 + 间距
+    this._cy = inkCfg.barY + inkCfg.barHeight + 8 + cfg.radius;
   }
 
   /**
@@ -135,19 +137,29 @@ export class FinishButton {
     ctx.arc(this._cx, this._cy, r, 0, Math.PI * 2);
     ctx.fill();
 
-    // ② ✓ 图标（两条线段组成：短斜线+长斜线）
-    const s = r * 0.5; // 图标尺寸系数
+    // ② ← 返回箭头图标
+    const s = r * 0.45;
     ctx.strokeStyle = cfg.iconColor;
-    ctx.lineWidth = 2.2;
+    ctx.lineWidth = 2.5;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
     ctx.beginPath();
-    // 短斜线（左下→中）
-    ctx.moveTo(this._cx - s * 0.7, this._cy + s * 0.05);
-    // 长斜线（中→右上）
-    ctx.lineTo(this._cx - s * 0.05, this._cy + s * 0.65);
-    ctx.lineTo(this._cx + s * 0.8, this._cy - s * 0.5);
+    // 箭头杆（右→左）
+    ctx.moveTo(this._cx + s * 0.6, this._cy);
+    ctx.lineTo(this._cx - s * 0.6, this._cy);
+    ctx.stroke();
+
+    ctx.beginPath();
+    // 箭头上翼
+    ctx.moveTo(this._cx - s * 0.3, this._cy - s * 0.55);
+    ctx.lineTo(this._cx - s * 0.6, this._cy);
+    ctx.stroke();
+
+    ctx.beginPath();
+    // 箭头下翼
+    ctx.moveTo(this._cx - s * 0.3, this._cy + s * 0.55);
+    ctx.lineTo(this._cx - s * 0.6, this._cy);
     ctx.stroke();
 
     ctx.restore();

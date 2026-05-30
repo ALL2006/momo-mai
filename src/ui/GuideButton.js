@@ -38,6 +38,9 @@ export class GuideButton {
     this._icon = new Image();
     this._icon.src = './assets/images/icon-guide.png';
 
+    /** 触摸/按下时变亮标记 */
+    this._pressed = false;
+
     this._layout();
   }
 
@@ -88,9 +91,14 @@ export class GuideButton {
    * @returns {boolean} 是否消费了输入（true=已处理，调用方不应再处理该次触摸）
    */
   update(dt, input) {
+    // 触摸按下时变亮
     if (input.justPressed && this.containsPoint(input.x, input.y)) {
+      this._pressed = true;
       eventBus.emit(EVENTS.GUIDE_OPEN);
       return true; // 输入已消费
+    }
+    if (input.justReleased) {
+      this._pressed = false;
     }
     return false;
   }
@@ -114,7 +122,11 @@ export class GuideButton {
     ctx.scale(this._scale, this._scale);
     ctx.translate(-this._cx, -this._cy);
 
-    // 图鉴图标图片（透明背景，只显示图标实体）
+    // 半透明风格：默认0.55，触摸时0.85
+    const baseAlpha = this._pressed ? 0.85 : 0.55;
+    ctx.globalAlpha = baseAlpha;
+
+    // 图鉴图标图片
     if (this._icon.complete && this._icon.naturalWidth > 0) {
       const iconR = r;
       ctx.drawImage(this._icon, this._cx - iconR, this._cy - iconR, iconR * 2, iconR * 2);

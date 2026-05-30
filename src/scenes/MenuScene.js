@@ -181,7 +181,7 @@ export class MenuScene extends Scene {
     /** 墨滴Y位置（从上方落下） */
     this._dropY = -20;
     /** 墨滴落下目标Y */
-    this._dropTargetY = this.height * 0.35;
+    this._dropTargetY = this.height * 0.22;
     /** 晕开半径 */
     this._spreadR = 0;
     /** 标题书写进度（0→1） */
@@ -501,7 +501,8 @@ export class MenuScene extends Scene {
   _getModes() {
     const modes = [...config.modeConfig.modes];
     const gamesPlayed = store.get('narrative.gamesPlayed') || 0;
-    if (gamesPlayed > 0) {
+    const prologueCompleted = store.get('prologueCompleted') || false;
+    if (gamesPlayed > 0 || prologueCompleted) {
       modes.push({ id: 'prologue', name: '墨脉序章', desc: '入墨脉，知来路', icon: '📖' });
     }
     return modes;
@@ -537,9 +538,8 @@ export class MenuScene extends Scene {
    * 获取模式面板起始Y坐标
    */
   _getModePanelStartY() {
-    const modes = this._getModes();
-    const totalH = modes.length * CARD_LAYOUT.height + (modes.length - 1) * CARD_LAYOUT.gap;
-    return this.height * 0.42 - totalH / 2 + totalH / 2 + 30;
+    // 标题区域底部：标题+副标题+境界+诗句+间距
+    return this._dropTargetY + 105;
   }
 
   /**
@@ -750,7 +750,7 @@ export class MenuScene extends Scene {
     if (this._writeProgress > 0) {
       ctx.save();
 
-      ctx.font = 'bold 36px serif';
+      ctx.font = 'bold 44px serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       const titleY = this._dropTargetY;
@@ -761,7 +761,7 @@ export class MenuScene extends Scene {
       const clipW = titleW * this._writeProgress;
 
       ctx.beginPath();
-      ctx.rect(clipX, titleY - 24, clipW, 48);
+      ctx.rect(clipX, titleY - 28, clipW, 56);
       ctx.clip();
 
       ctx.fillStyle = 'rgba(26,26,26,0.85)';
@@ -1587,7 +1587,7 @@ export class MenuScene extends Scene {
   }
 
   onResize(width, height) {
-    this._dropTargetY = height * 0.35;
+    this._dropTargetY = height * 0.22;
     this._generatePaperTexture();
   }
 

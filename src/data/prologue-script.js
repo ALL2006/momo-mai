@@ -108,7 +108,7 @@ export const PROLOGUE_SCRIPT = {
     {
       id: 'first_stroke_intro',
       delay: 0.5,
-      subtitle: { text: '有人于宣纸前落笔', inkType: 'xuan', hold: 3.5 },
+      subtitle: { text: '有人于宣纸前落笔', inkType: 'xuan', hold: 7 },
     },
     {
       id: 'first_stroke',
@@ -120,17 +120,17 @@ export const PROLOGUE_SCRIPT = {
         inkType: 'xuan',
         drawDuration: 2.5,
       },
-      subtitle: { text: '笔走龙蛇，首尾相连', inkType: 'xuan', hold: 3.0 },
+      subtitle: { text: '笔走龙蛇，首尾相连', inkType: 'xuan', hold: 6 },
     },
     {
       id: 'first_spirit_pause',
       delay: 1.0,
-      subtitle: { text: '经脉方成', inkType: 'xuan', hold: 2.5 },
+      subtitle: { text: '经脉方成', inkType: 'xuan', hold: 5 },
     },
     {
       id: 'first_loop_pause',
       delay: 2.0,
-      subtitle: { text: '经脉交汇之处，灵体自生', inkType: 'xuan', hold: 3.0 },
+      subtitle: { text: '经脉交汇之处，灵体自生', inkType: 'xuan', hold: 6 },
     },
 
     // ──────────────────────────────────────────
@@ -139,7 +139,7 @@ export const PROLOGUE_SCRIPT = {
     {
       id: 'second_stroke_intro',
       delay: 1.5,
-      subtitle: { text: '一脉既成，再起一脉', inkType: 'xuan', hold: 2.5 },
+      subtitle: { text: '一脉既成，再起一脉', inkType: 'xuan', hold: 5 },
     },
     {
       id: 'second_stroke',
@@ -151,12 +151,12 @@ export const PROLOGUE_SCRIPT = {
         inkType: 'xuan',
         drawDuration: 3.0,
       },
-      subtitle: { text: '灵气交融，万物渐显', inkType: 'xuan', hold: 3.0 },
+      subtitle: { text: '灵气交融，万物渐显', inkType: 'xuan', hold: 6 },
     },
     {
       id: 'third_stroke_intro',
       delay: 1.0,
-      subtitle: { text: '三脉汇聚', inkType: 'xuan', hold: 2.0 },
+      subtitle: { text: '三脉汇聚', inkType: 'xuan', hold: 4 },
     },
     {
       id: 'third_stroke',
@@ -193,7 +193,7 @@ export const PROLOGUE_SCRIPT = {
     {
       id: 'third_spirit_born',
       delay: 2.0,
-      subtitle: { text: '三灵齐聚，墨脉已初具气象', inkType: 'xuan', hold: 3.0 },
+      subtitle: { text: '三灵齐聚，墨脉已初具气象', inkType: 'xuan', hold: 6 },
     },
 
     // ──────────────────────────────────────────
@@ -202,7 +202,7 @@ export const PROLOGUE_SCRIPT = {
     {
       id: 'zhe_unlock_intro',
       delay: 1.5,
-      subtitle: { text: '墨色渐丰', inkType: 'xuan', hold: 2.0 },
+      subtitle: { text: '墨色渐丰', inkType: 'xuan', hold: 4 },
     },
     {
       id: 'zhe_stroke',
@@ -214,7 +214,7 @@ export const PROLOGUE_SCRIPT = {
         inkType: 'zhe',
         drawDuration: 2.0,
       },
-      subtitle: { text: '大地之色，赭墨初成', inkType: 'zhe', hold: 3.0 },
+      subtitle: { text: '大地之色，赭墨初成', inkType: 'zhe', hold: 6 },
     },
     {
       id: 'zhu_stroke',
@@ -226,12 +226,12 @@ export const PROLOGUE_SCRIPT = {
         inkType: 'zhu',
         drawDuration: 2.0,
       },
-      subtitle: { text: '朱砂入墨，灵性觉醒', inkType: 'zhu', hold: 3.0 },
+      subtitle: { text: '朱砂入墨，灵性觉醒', inkType: 'zhu', hold: 6 },
     },
     {
       id: 'spirits_gathering',
       delay: 2.0,
-      subtitle: { text: '墨灵成群，它们开始互相靠近', inkType: 'zhu', hold: 3.5 },
+      subtitle: { text: '墨灵成群，它们开始互相靠近', inkType: 'zhu', hold: 7 },
     },
 
     // ──────────────────────────────────────────
@@ -240,7 +240,7 @@ export const PROLOGUE_SCRIPT = {
     {
       id: 'fusion_intro',
       delay: 1.0,
-      subtitle: { text: '异灵相逢', inkType: 'xuan', hold: 2.0 },
+      subtitle: { text: '异灵相逢', inkType: 'xuan', hold: 4 },
     },
     {
       id: 'first_fusion',
@@ -250,12 +250,12 @@ export const PROLOGUE_SCRIPT = {
         spiritIndexA: 0,
         spiritIndexB: 1,
       },
-      subtitle: { text: '化而为一', inkType: 'xuan', hold: 3.0 },
+      subtitle: { text: '化而为一', inkType: 'xuan', hold: 6 },
     },
     {
       id: 'fusion_result',
       delay: 2.0,
-      subtitle: { text: '两灵相融，新灵诞生', inkType: 'xuan', hold: 3.0 },
+      subtitle: { text: '两灵相融，新灵诞生', inkType: 'xuan', hold: 6 },
     },
 
     // ──────────────────────────────────────────
@@ -264,7 +264,7 @@ export const PROLOGUE_SCRIPT = {
     {
       id: 'many_spirits_intro',
       delay: 1.0,
-      subtitle: { text: '碧色如翠，墨灵更灵动', inkType: 'bi', hold: 2.5 },
+      subtitle: { text: '碧色如翠，墨灵更灵动', inkType: 'bi', hold: 5 },
     },
     {
       id: 'bi_strokes',
@@ -283,7 +283,7 @@ export const PROLOGUE_SCRIPT = {
     {
       id: 'qing_unlock',
       delay: 1.5,
-      subtitle: { text: '青出于蓝，沉静致远', inkType: 'qing', hold: 2.5 },
+      subtitle: { text: '青出于蓝，沉静致远', inkType: 'qing', hold: 5 },
     },
     {
       id: 'qing_stroke',
@@ -303,7 +303,7 @@ export const PROLOGUE_SCRIPT = {
     {
       id: 'zi_intro',
       delay: 2.0,
-      subtitle: { text: '紫气东来', inkType: 'zi', hold: 2.5 },
+      subtitle: { text: '紫气东来', inkType: 'zi', hold: 5 },
     },
     {
       id: 'zi_stroke',
@@ -315,7 +315,7 @@ export const PROLOGUE_SCRIPT = {
         inkType: 'zi',
         drawDuration: 2.5,
       },
-      subtitle: { text: '万灵可融', inkType: 'zi', hold: 2.5 },
+      subtitle: { text: '万灵可融', inkType: 'zi', hold: 5 },
     },
     {
       id: 'zi_fusion',
@@ -325,7 +325,7 @@ export const PROLOGUE_SCRIPT = {
         spiritIndexA: 0,
         spiritIndexB: 1,
       },
-      subtitle: { text: '跨色融合，前所未见', inkType: 'zi', hold: 3.0 },
+      subtitle: { text: '跨色融合，前所未见', inkType: 'zi', hold: 6 },
     },
 
     // ──────────────────────────────────────────
@@ -334,7 +334,7 @@ export const PROLOGUE_SCRIPT = {
     {
       id: 'jin_intro',
       delay: 2.0,
-      subtitle: { text: '金墨觉醒', inkType: 'jin', hold: 2.5 },
+      subtitle: { text: '金墨觉醒', inkType: 'jin', hold: 5 },
     },
     {
       id: 'jin_stroke',
@@ -346,12 +346,12 @@ export const PROLOGUE_SCRIPT = {
         inkType: 'jin',
         drawDuration: 3.0,
       },
-      subtitle: { text: '传说中的墨灵，将应声而现', inkType: 'jin', hold: 3.0 },
+      subtitle: { text: '传说中的墨灵，将应声而现', inkType: 'jin', hold: 6 },
     },
     {
       id: 'jin_nested_intro',
       delay: 2.0,
-      subtitle: { text: '回路之内，再画回路', inkType: 'jin', hold: 2.5 },
+      subtitle: { text: '回路之内，再画回路', inkType: 'jin', hold: 5 },
     },
     {
       id: 'jin_nested_stroke',
@@ -367,7 +367,7 @@ export const PROLOGUE_SCRIPT = {
     {
       id: 'molong_born',
       delay: 3.0,
-      subtitle: { text: '墨龙', inkType: 'jin', hold: 5.0 },
+      subtitle: { text: '墨龙', inkType: 'jin', hold: 10 },
     },
 
     // ──────────────────────────────────────────
@@ -376,7 +376,7 @@ export const PROLOGUE_SCRIPT = {
     {
       id: 'world_intro',
       delay: 2.0,
-      subtitle: { text: '从一人执笔，到万灵汇聚', inkType: 'xuan', hold: 4.0 },
+      subtitle: { text: '从一人执笔，到万灵汇聚', inkType: 'xuan', hold: 8 },
     },
     {
       id: 'world_burst',
@@ -395,27 +395,27 @@ export const PROLOGUE_SCRIPT = {
         interval: 0.5,
         drawDuration: 0.8,
       },
-      subtitle: { text: '这便是墨脉', inkType: 'xuan', hold: 4.0 },
+      subtitle: { text: '这便是墨脉', inkType: 'xuan', hold: 8 },
     },
     {
       id: 'philosophy_1',
       delay: 2.0,
-      subtitle: { text: '一笔画去，是一人的修行', inkType: 'xuan', hold: 3.5 },
+      subtitle: { text: '一笔画去，是一人的修行', inkType: 'xuan', hold: 7 },
     },
     {
       id: 'philosophy_2',
       delay: 1.0,
-      subtitle: { text: '回路交汇，是众生的相遇', inkType: 'zhu', hold: 3.5 },
+      subtitle: { text: '回路交汇，是众生的相遇', inkType: 'zhu', hold: 7 },
     },
     {
       id: 'philosophy_3',
       delay: 1.0,
-      subtitle: { text: '墨灵诞生，是因缘的化现', inkType: 'zi', hold: 3.5 },
+      subtitle: { text: '墨灵诞生，是因缘的化现', inkType: 'zi', hold: 7 },
     },
     {
       id: 'philosophy_4',
       delay: 1.0,
-      subtitle: { text: '三千张宣纸，三千条墨脉', inkType: 'jin', hold: 3.5 },
+      subtitle: { text: '三千张宣纸，三千条墨脉', inkType: 'jin', hold: 7 },
     },
 
     // ──────────────────────────────────────────
@@ -424,12 +424,12 @@ export const PROLOGUE_SCRIPT = {
     {
       id: 'transition',
       delay: 2.0,
-      subtitle: { text: '现在，轮到你了', inkType: 'xuan', hold: 5.0 },
+      subtitle: { text: '现在，轮到你了', inkType: 'xuan', hold: 10 },
     },
     {
       id: 'hint',
       delay: 2.0,
-      subtitle: { text: '画一个圈，首尾相连', inkType: 'xuan', hold: 6.0 },
+      subtitle: { text: '画一个圈，首尾相连', inkType: 'xuan', hold: 12 },
     },
   ],
 };

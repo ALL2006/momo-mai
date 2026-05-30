@@ -16,6 +16,7 @@ import { store } from '../store.js';
 import { config } from '../config.js';
 import { INK_CONFIG, INK_TYPES, SPIRIT_TYPES, SPIRIT_CONFIG, SPIRIT_ORDER, ACHIEVEMENTS } from '../constants.js';
 import { loadBgImage, drawBgImage } from '../utils/bgImage.js';
+import { preloadTransparentSpiritImagesWithCache, getSpiritImage } from '../utils/imageUtils.js';
 
 /** 淡入动画速度（透明度/秒） */
 const FADE_SPEED = 3.0;
@@ -23,7 +24,7 @@ const FADE_SPEED = 3.0;
 /** 面板文案 */
 const TEXTS = {
   title: '墨灵图鉴',
-  totalLabel: '已收集墨灵',
+  totalLabel: '本局墨灵',
   unit: '只',
   backBtn: '返回',
   empty: '还没有墨灵',
@@ -109,13 +110,21 @@ export class GuideScene extends Scene {
   }
 
   /**
-   * 预加载墨灵图片用于面板缩略图显示
+   * 预加载墨灵图片用于面板缩略图显示（透明化处理后缓存）
    */
-  _preloadImages() {
-    for (const [type, conf] of Object.entries(SPIRIT_CONFIG)) {
-      const img = new Image();
-      img.src = conf.imagePath;
-      this._images.set(type, img);
+  async _preloadImages() {
+    try {
+      const transparentMap = await preloadTransparentSpiritImagesWithCache(SPIRIT_CONFIG);
+      for (const [type, img] of transparentMap) {
+        this._images.set(type, img);
+      }
+    } catch (e) {
+      // fallback: 加载原图
+      for (const [type, conf] of Object.entries(SPIRIT_CONFIG)) {
+        const img = new Image();
+        img.src = conf.imagePath;
+        this._images.set(type, img);
+      }
     }
   }
 

@@ -22,6 +22,7 @@ import { SPIRIT_CONFIG, SPIRIT_ORDER, SPIRIT_TYPES, ACHIEVEMENTS as PERSISTENT_A
 import { InkScroll } from '../effects/InkScroll.js';
 import { SaveManager } from '../systems/SaveManager.js';
 import { loadBgImage, drawBgImage } from '../utils/bgImage.js';
+import { preloadTransparentSpiritImagesWithCache, getSpiritImage } from '../utils/imageUtils.js';
 
 /** 淡入动画速度（透明度/秒） */
 const FADE_SPEED = 1.8;
@@ -167,6 +168,18 @@ export class EndScene extends Scene {
     this._fxRealm = loadBgImage('./assets/images/fx-realm-glow.jpg');
     this._bgSpiritScroll = loadBgImage('./assets/images/bg-spirit-scroll.jpg');
     this._bgStats = loadBgImage('./assets/images/bg-stats-card.jpg');
+
+    // ─── 透明墨灵图片缓存 ───
+    this._spiritImages = new Map();
+    preloadTransparentSpiritImagesWithCache(SPIRIT_CONFIG).then(map => {
+      this._spiritImages = map;
+    });
+
+    // ─── 墨灵合影交互状态 ───
+    this._spiritLineupAreas = [];
+    this._enlargedSpirit = null;
+    this._enlargedTime = 0;
+    this._enlargedAlpha = 0;
   }
 
   /**
@@ -202,10 +215,49 @@ export class EndScene extends Scene {
     // 长卷展开动画
     this._inkScroll.update(dt);
 
+    // 放大状态动画
+    if (this._enlargedSpirit) {
+      this._enlargedTime += dt;
+      this._enlargedAlpha = Math.min(this._enlargedAlpha + dt * 4, 1);
+
+      // 点击任意处关闭放大
+      if (this.input.justPressed && this._enlargedAlpha > 0.3) {
+        this._enlargedSpirit = null;
+        return;
+      }
+      return; // 放大时消费所有输入
+    }
+
     // 自动保存（时间线到达时执行一次）
     if (this._time >= TIMELINE.autoSave && !this._autoSaved) {
       this._autoSaved = true;
       this._doAutoSave();
+    }
+
+    // 墨灵合影/长卷图标点击检测
+    if (this.input.justPressed && !this._transitioning && this._alpha >= 0.8) {
+      // 墨灵合影区域点击
+      if (this._spiritLineupAreas && this._time >= TIMELINE.paintingSlide) {
+        for (const area of this._spiritLineupAreas) {
+          if (area.discovered && this._hitTest(this.input.x, this.input.y, area)) {
+            this._enlargedSpirit = area.spiritType;
+            this._enlargedTime = 0;
+            this._enlargedAlpha = 0;
+            return;
+          }
+        }
+      }
+      // 长卷墨灵图标点击
+      if (this._scrollSpiritAreas && this._time >= TIMELINE.scrollReveal) {
+        for (const area of this._scrollSpiritAreas) {
+          if (this._hitTest(this.input.x, this.input.y, area)) {
+            this._enlargedSpirit = area.spiritType;
+            this._enlargedTime = 0;
+            this._enlargedAlpha = 0;
+            return;
+          }
+        }
+      }
     }
 
     // 按钮点击检测（按钮出现后才允许交互）
@@ -266,7 +318,7 @@ export class EndScene extends Scene {
   }
 
   /**
-   * 评级动画更新——墨滴落下→晕开→字母浮现
+   * 评级动画更新——墨滴落下→晕开→字母浮现→短暂停留→快速消失
    */
   _updateRatingAnimation(dt) {
     const t = this._time;
@@ -296,6 +348,15 @@ export class EndScene extends Scene {
       this._ratingDropY = this.height * 0.22;
       this._ratingSpreadR = 28;
       this._ratingLetterAlpha = letterT;
+    }
+
+    // 阶段4：字母完全显示后停留0.3秒，然后快速消失（不下沉）
+    // 消失时机：ratingEnd + 0.3秒
+    this._ratingFadeOut = 1;
+    const fadeStart = TIMELINE.ratingEnd + 0.3;
+    const fadeDur = 0.2;
+    if (t >= fadeStart) {
+      this._ratingFadeOut = Math.max(0, 1 - (t - fadeStart) / fadeDur);
     }
   }
 
@@ -338,6 +399,8 @@ export class EndScene extends Scene {
     // ─── 5. 墨脉长卷 ───
     if (t >= TIMELINE.scrollReveal && this._inkScroll._segments.length > 0) {
       this._renderInkScroll(ctx, width, height, cfg);
+      // 同步长卷中的墨灵图标交互区域
+      this._scrollSpiritAreas = this._inkScroll.getSpiritIconAreas() || [];
     }
 
     // ─── 6. 墨灵合影 ───
@@ -380,17 +443,27 @@ export class EndScene extends Scene {
       this._renderReplayButton(ctx, width, height, cfg);
     }
 
+    // ─── 13. 墨灵放大弹窗 ───
+    if (this._enlargedSpirit) {
+      this._renderEnlargedSpirit(ctx, width, height);
+    }
+
     ctx.restore();
   }
 
   /**
-   * 渲染评级动画——墨滴落下→晕开→字母浮现
+   * 渲染评级动画——墨滴落下→晕开→字母浮现→短暂停留→快速消失
    */
   _renderRatingAnim(ctx, width, height, cfg) {
+    // 已完全消失则跳过渲染
+    const fadeOut = this._ratingFadeOut !== undefined ? this._ratingFadeOut : 1;
+    if (fadeOut <= 0) return;
+
     const cx = width / 2;
     const cy = this._ratingDropY;
 
     ctx.save();
+    ctx.globalAlpha = fadeOut;
 
     // 墨滴（在晕开前可见）
     if (this._ratingSpreadR < 5) {
@@ -503,7 +576,7 @@ export class EndScene extends Scene {
   }
 
   /**
-   * 渲染墨灵合影——排成一排的墨灵展示（位置根据长卷高度动态调整）
+   * 渲染墨灵合影——透明图片展示 + 点击放大 + 未发现剪影
    */
   _renderSpiritLineup(ctx, width, height, cfg) {
     const revealAlpha = Math.min((this._time - TIMELINE.paintingSlide) / 0.5, 1);
@@ -513,13 +586,16 @@ export class EndScene extends Scene {
     const scrollMaxH = height * 0.35;
     const revealedH = this._inkScroll.getRevealedHeight();
     const lineY = Math.min(scrollY + Math.max(revealedH, 60) + 28, height * 0.55);
-    const spiritR = 10;
-    const spacing = 22;
+    const spiritImgSize = 20;
+    const spacing = 26;
     const totalW = SPIRIT_ORDER.length * spacing;
     const startX = (width - totalW) / 2 + spacing / 2;
 
     ctx.save();
     ctx.globalAlpha = this._alpha * revealAlpha;
+
+    // 清空并重建交互区域
+    this._spiritLineupAreas = [];
 
     for (let i = 0; i < SPIRIT_ORDER.length; i++) {
       const type = SPIRIT_ORDER[i];
@@ -529,40 +605,68 @@ export class EndScene extends Scene {
       const x = startX + i * spacing;
       const y = lineY;
 
+      // 碰撞区域（比图标大一些方便点击）
+      this._spiritLineupAreas.push({
+        x: x - spiritImgSize,
+        y: y - spiritImgSize,
+        w: spiritImgSize * 2,
+        h: spiritImgSize * 2 + 20, // 包含名称区域
+        discovered,
+        spiritType: type,
+      });
+
       if (discovered) {
-        // 已发现：彩色渲染
-        const inkConf = conf.inkType ? this._getInkColor(conf.inkType) : cfg.statValueColor;
-        ctx.fillStyle = inkConf;
-        ctx.shadowColor = inkConf;
-        ctx.shadowBlur = 4;
-        ctx.beginPath();
-        ctx.arc(x, y, spiritR, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.shadowBlur = 0;
+        // ── 已发现：透明墨灵图片 ──
+        const img = this._spiritImages.get(type);
+        if (img && img.complete && img.naturalWidth > 0) {
+          ctx.drawImage(img, x - spiritImgSize, y - spiritImgSize, spiritImgSize * 2, spiritImgSize * 2);
+        } else {
+          // fallback：墨色圆点
+          const inkConf = conf.inkType ? this._getInkColor(conf.inkType) : cfg.statValueColor;
+          ctx.fillStyle = inkConf;
+          ctx.beginPath();
+          ctx.arc(x, y, spiritImgSize * 0.7, 0, Math.PI * 2);
+          ctx.fill();
+        }
 
         // 名称
         ctx.fillStyle = cfg.statsColor;
         ctx.font = '9px serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'top';
-        ctx.fillText(conf.name, x, y + spiritR + 4);
+        ctx.fillText(conf.name, x, y + spiritImgSize + 4);
 
         // 数量
         if (count > 1) {
           ctx.fillStyle = cfg.statValueColor;
           ctx.font = 'bold 10px serif';
-          ctx.fillText(`×${count}`, x, y + spiritR + 15);
+          ctx.fillText(`×${count}`, x, y + spiritImgSize + 15);
         }
       } else {
-        // 未发现：灰色剪影 + 问号
-        ctx.fillStyle = 'rgba(245,240,232,0.15)';
+        // ── 未发现：墨晕剪影 + 呼吸闪烁虚线圆环 ──
+        // 墨晕光圈底色
+        const gradient = ctx.createRadialGradient(x, y, 0, x, y, spiritImgSize);
+        gradient.addColorStop(0, 'rgba(245,240,232,0.05)');
+        gradient.addColorStop(0.6, 'rgba(245,240,232,0.02)');
+        gradient.addColorStop(1, 'rgba(245,240,232,0)');
+        ctx.fillStyle = gradient;
         ctx.beginPath();
-        ctx.arc(x, y, spiritR, 0, Math.PI * 2);
+        ctx.arc(x, y, spiritImgSize, 0, Math.PI * 2);
         ctx.fill();
-        ctx.strokeStyle = 'rgba(245,240,232,0.25)';
-        ctx.lineWidth = 1;
+
+        // 虚线圆环（呼吸闪烁）
+        const breathe = 0.15 + Math.sin(this._time * 1.5 + i * 0.9) * 0.08;
+        ctx.strokeStyle = `rgba(245,240,232,${breathe})`;
+        ctx.lineWidth = 0.8;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.arc(x, y, spiritImgSize * 0.7, 0, Math.PI * 2);
         ctx.stroke();
-        ctx.fillStyle = 'rgba(245,240,232,0.3)';
+        ctx.setLineDash([]);
+
+        // 问号（脉动）
+        const qAlpha = 0.25 + Math.sin(this._time * 1.5 + i * 0.9) * 0.08;
+        ctx.fillStyle = `rgba(245,240,232,${qAlpha})`;
         ctx.font = 'bold 14px serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
@@ -880,13 +984,24 @@ export class EndScene extends Scene {
       // 按钮呼吸发光（保留现有风格）
       const btnGlow = 0.6 + Math.sin(this._time * 2) * 0.15;
 
-      // 背景
-      ctx.fillStyle = cfg.buttonBg;
+      // 底部渐变遮罩条（确保按钮区域有足够对比度）
+      if (i === 0) {
+        const gradH = 80;
+        const gradY = btnY - 16;
+        const grad = ctx.createLinearGradient(0, gradY, 0, gradY + gradH);
+        grad.addColorStop(0, 'rgba(26,26,26,0)');
+        grad.addColorStop(1, 'rgba(26,26,26,0.5)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, gradY, width, gradH);
+      }
+
+      // 背景（透明度提高）
+      ctx.fillStyle = 'rgba(245,240,232,0.18)';
       this._roundRect(ctx, area.x, area.y, area.w, area.h, btnR);
       ctx.fill();
 
-      // 边框
-      ctx.strokeStyle = cfg.buttonBorder;
+      // 边框（亮度提高）
+      ctx.strokeStyle = 'rgba(245,240,232,0.40)';
       ctx.lineWidth = 1;
       this._roundRect(ctx, area.x, area.y, area.w, area.h, btnR);
       ctx.stroke();
@@ -1087,6 +1202,119 @@ export class EndScene extends Scene {
     ctx.lineTo(x, y + r);
     ctx.arcTo(x, y, x + r, y, r);
     ctx.closePath();
+  }
+
+  /**
+   * 渲染墨灵放大弹窗——跃动动画 + 透明图片 + 点击关闭
+   * 复用 GuideScene 的跃动动画逻辑
+   */
+  _renderEnlargedSpirit(ctx, width, height) {
+    const spiritType = this._enlargedSpirit;
+    const spiritConf = SPIRIT_CONFIG[spiritType];
+    if (!spiritConf) return;
+
+    const t = this._enlargedTime;
+    const alpha = this._enlargedAlpha;
+
+    // 半透明遮罩
+    ctx.save();
+    ctx.globalAlpha = alpha * 0.7;
+    ctx.fillStyle = 'rgba(0,0,0,0.5)';
+    ctx.fillRect(0, 0, width, height);
+    ctx.restore();
+
+    // 弹窗卡片
+    const cardW = width * 0.7;
+    const cardH = height * 0.4;
+    const cardX = (width - cardW) / 2;
+    const cardY = (height - cardH) / 2;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+
+    // 卡片背景
+    ctx.fillStyle = 'rgba(30,28,25,0.92)';
+    this._roundRect(ctx, cardX, cardY, cardW, cardH, 16);
+    ctx.fill();
+
+    // 墨色光晕边框
+    const inkColor = this._getInkColor(spiritConf.inkType);
+    ctx.strokeStyle = inkColor.replace('0.85', '0.4');
+    ctx.lineWidth = 2;
+    this._roundRect(ctx, cardX, cardY, cardW, cardH, 16);
+    ctx.stroke();
+
+    // 中心墨色光晕
+    const glowCX = width / 2;
+    const glowCY = cardY + cardH * 0.38;
+    const glowR = cardW * 0.3;
+    const glowGrad = ctx.createRadialGradient(glowCX, glowCY, 0, glowCX, glowCY, glowR);
+    glowGrad.addColorStop(0, inkColor.replace('0.85', '0.10'));
+    glowGrad.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = glowGrad;
+    ctx.beginPath();
+    ctx.arc(glowCX, glowCY, glowR, 0, Math.PI * 2);
+    ctx.fill();
+
+    // ── 跃动动画：弹跳 + 左右摇摆 + 呼吸缩放 ──
+    const bounceDecay = Math.exp(-t * 2.5);
+    const bounceFreq = 6;
+    const bounceY = Math.abs(Math.sin(t * bounceFreq)) * bounceDecay * 15;
+    const swingAngle = Math.sin(t * 2.8) * 0.06 * (1 - Math.min(t * 0.3, 1));
+    const breatheScale = 1 + Math.sin(t * 2.0) * 0.03;
+
+    const bigSize = Math.min(cardW * 0.3, cardH * 0.3);
+    const bigCX = glowCX;
+    const bigCY = glowCY - bounceY;
+
+    ctx.save();
+    ctx.translate(bigCX, bigCY);
+    ctx.rotate(swingAngle);
+    ctx.scale(breatheScale, breatheScale);
+
+    // 绘制透明墨灵大图
+    const img = this._spiritImages.get(spiritType);
+    if (img && img.complete && img.naturalWidth > 0) {
+      ctx.drawImage(img, -bigSize, -bigSize, bigSize * 2, bigSize * 2);
+    } else {
+      // fallback：墨色大圆
+      ctx.fillStyle = inkColor;
+      ctx.beginPath();
+      ctx.arc(0, 0, bigSize * 0.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 墨色发光描边
+    ctx.strokeStyle = inkColor.replace('0.85', '0.3');
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, bigSize * 0.8, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.restore();
+
+    // 名称
+    ctx.fillStyle = 'rgba(245,240,232,0.9)';
+    ctx.font = 'bold 18px serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(spiritConf.name, width / 2, cardY + cardH * 0.72);
+
+    // 稀有度星星
+    ctx.fillStyle = 'rgba(255,215,0,0.7)';
+    ctx.font = '13px serif';
+    let starStr = '';
+    for (let s = 0; s < spiritConf.rarity; s++) starStr += '★';
+    for (let s = spiritConf.rarity; s < 4; s++) starStr += '☆';
+    ctx.fillText(starStr, width / 2, cardY + cardH * 0.80);
+
+    // 底部提示
+    const hintAlpha = 0.3 + Math.sin(this._time * 2) * 0.15;
+    ctx.fillStyle = `rgba(245,240,232,${hintAlpha})`;
+    ctx.font = '11px serif';
+    ctx.fillText('点击任意处关闭', width / 2, cardY + cardH - 14);
+
+    ctx.restore();
   }
 
   /**
