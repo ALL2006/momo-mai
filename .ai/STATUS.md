@@ -1,9 +1,9 @@
 # 项目状态 — 墨脉 · 抖音AI创变者黑客松
 
 > 每轮AI会话结束后更新此文件。新AI启动时先读本文件。
-> 最后更新：2026-05-30（Session 005 — 四种墨切换 + 底部墨色栏）
+> 最后更新：2026-05-30（Session 007 — 墨灵交互+粒子爆发+音效系统）
 
-## 完成度：50%
+## 完成度：65%
 
 ```
 项目骨架      ██████████ 100%  — 完成
@@ -13,9 +13,11 @@ Canvas引擎    ██████████ 100%  — 完成（Game循环+场
 笔画管理+检测  ██████████ 100%  — 完成（StrokeManager+ConnectionDetector+LoopDetector+光晕）
 气流动画      ██████████ 100%  — 完成（QiFlowEngine：光点沿回路流动+拖尾+发光）
 四种墨切换     ██████████ 100%  — 完成（InkBar底部墨色栏+差异化呼吸参数+金墨锁定）
-UI覆盖层      ███░░░░░░░  30%  — 墨色栏完成，图鉴按钮/图鉴面板未开始
-墨灵系统      ░░░░░░░░░░   0%  — 未开始
-音效          ░░░░░░░░░░   0%  — 未开始
+墨灵系统      ██████████ 100%  — 完成（SpiritManager：born→idle→wander状态机+呼吸浮动漫游+金墨解锁）
+墨灵交互      ██████████ 100%  — 完成（hitTest+react：弹跳缩放+发光闪烁）
+粒子爆发      ██████████ 100%  — 完成（ParticleBurst：8~12粒子散射+衰减+发光）
+音效系统      ██████████ 100%  — 完成（AudioManager：OscillatorNode生成3种音效+延迟初始化）
+UI覆盖层      ████░░░░░░  40%  — 墨色栏+图鉴按钮（未开始），图鉴面板未开始
 性能优化      ░░░░░░░░░░   0%  — 未开始
 提交打包      ░░░░░░░░░░   0%  — 未开始
 ```
@@ -70,15 +72,35 @@ UI覆盖层      ███░░░░░░░  30%  — 墨色栏完成，图�
   - [x] config.js 新增 inkVariants（每种墨色独立呼吸参数）+ inkBar 配置
   - [x] constants.js 新增 INK_CHANGED 事件
   - [x] PlayScene 完整集成（墨栏优先处理+同步墨色+最顶层渲染+resize/exit清理）
+- [x] **墨灵系统 SpiritManager**（Session 006）
+  - [x] SpiritManager.js — 墨灵管理器（spawn/update/render/getSpiritCount/clear）
+  - [x] 墨灵数据模型（x/y/homeX/homeY/radius/inkType/phase/age/angle/breathPhase）
+  - [x] 行为状态机：born(1s膨胀淡入) → idle(sin浮动+呼吸+概率转wander) → wander(15px/s漫游)
+  - [x] 渲染：发光圆形+墨色+白色高光+shadowBlur外发光+呼吸缩放
+  - [x] 墨灵>=3自动解锁金墨（callback注入InkBar.unlockJin）
+  - [x] config.js 新增 spirit 配置块（15个参数）
+  - [x] PlayScene 完整集成（LOOP_DETECTED→spawnSpirit+update+render层5+exit清理）
+- [x] **墨灵交互 + 粒子爆发 + 音效系统**（Session 007）
+  - [x] SpiritManager.hitTest(x, y, globalTime) — 渲染位置+1.5倍碰撞半径，从后往前检测
+  - [x] SpiritManager.react(spirit, globalTime) — 触发欢喜反应
+  - [x] _reactScale() — 三段式弹跳：1.0→1.3→0.9→1.0（0.4秒）
+  - [x] _reactGlow() — 正弦脉冲：glowBlur 10→20→10（0.4秒）
+  - [x] Spirit数据新增：reacting / reactStart
+  - [x] ParticleBurst.js — 8~12粒子散射+透明度衰减+半径缩小+发光圆点渲染
+  - [x] AudioManager.js — Web Audio API骨架（延迟初始化+autoplay政策处理）
+  - [x] playLoopClose() — triangle波200→150Hz，0.3秒
+  - [x] playSpiritBorn() — sine波800Hz，0.2秒
+  - [x] playSpiritTap() — 双音叠加600+900Hz，0.15秒
+  - [x] PlayScene集成：墨灵点击优先于笔画+粒子爆发+音效触发+exit清理
+  - [x] config.js 新增 particle + audio 配置块
 
 ## 未开始
 
-- [ ] **墨灵系统 SpiritManager** — 诞生逻辑+行为状态机+渲染
-- [ ] **图鉴系统** — 图鉴按钮+GuideScene+图鉴面板
-- [ ] **音效系统** — Web Audio API（回路闭合音+墨灵诞生音）
-- [ ] **性能优化** — 对象池、离屏Canvas、帧率稳定
-- [ ] **构建打包测试** — vite build + ZIP ≤ 8MB
-- [ ] **EndScene** — 更新为墨脉主题或移除
+- [ ] **图鉴按钮** — 右上角图鉴入口按钮
+- [ ] **EndScene** — 更新为墨脉主题的结果展示页面
+- [ ] **性能优化** — 离屏Canvas缓存笔画、对象池、帧率稳定
+- [ ] **构建打包测试** — terser安装 + vite build + ZIP ≤ 8MB验证
+- [ ] **提交裁剪** — 只留 dist/ 内容
 
 ## 已知问题
 
@@ -106,7 +128,20 @@ UI覆盖层      ███░░░░░░░  30%  — 墨色栏完成，图�
 | InkBar在update()中最先处理 | 确保墨栏点击被消费，containsPoint()阻止笔画穿透 |
 | 墨色差异化用config.inkVariants | 不同墨色呼吸效果独立可调，不改渲染核心逻辑 |
 | 金墨锁定在InkBar内部管理 | unlockJin()方法由外部墨灵系统调用，解耦 |
+| Spirit作为内部类不导出 | 生命周期由SpiritManager统一管理，外部不直接操作 |
+| idle→wander概率用(1-p)^dt | 帧率无关的概率转换，60fps和30fps体验一致 |
+| wander结束瞬移回home | 保持简单，后续可加缓动过渡 |
+| unlockJinCallback通过setter注入 | SpiritManager不依赖InkBar，完全解耦 |
+| 回路中心取节点坐标平均值 | 简单高效，对三角形/四边形效果良好 |
+| born膨胀用easeOutBack过冲 | 给诞生"弹出"生命感，比线性增长更有灵气 |
+| hitTest从后往前遍历 | 后渲染的墨灵在视觉上层，优先命中符合直觉 |
+| hitTest用渲染位置+1.5倍碰撞半径 | 包含浮动偏移，放大碰撞区域让点击更容易 |
+| reacting在render()中处理 | render已有globalTime，不需要在update中额外传参 |
+| AudioContext延迟到首次触摸初始化 | 避免浏览器autoplay政策拦截 |
+| 诞生音延迟100ms播放 | 与闭合音错开，避免叠加刺耳 |
+| 粒子用splice移除死亡粒子 | 粒子数<20，splice开销可忽略 |
+| 音效纯OscillatorNode生成 | 零音频文件依赖，ZIP体积最小 |
 
 ## 下一步
 
-→ 见 `.ai/sessions/006-xxx.md`
+→ 见 `.ai/sessions/008-guide-end-perf.md`

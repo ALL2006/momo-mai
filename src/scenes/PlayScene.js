@@ -1,9 +1,12 @@
 /**
  * @module PlayScene
- * @description 主画布场景——宣纸纹理背景 + 墨迹渲染引擎 + 回路检测 + 四种墨切换
- *              核心体验：手指在宣纸上画墨迹，端点自动连接，闭合回路触发光晕特效
+ * @description 主画布场景——宣纸纹理背景 + 墨迹渲染引擎 + 回路检测 + 墨灵系统 + 四种墨切换
+ *              核心体验：手指在宣纸上画墨迹，端点自动连接，闭合回路触发墨灵诞生
+ *              墨灵交互：点击墨灵触发欢喜反应（弹跳+亮度闪烁）
+ *              粒子爆发：墨灵诞生时粒子散射
+ *              音效系统：回路闭合音+诞生音+点击音（OscillatorNode程序生成）
  * @exports PlayScene
- * @dependencies Scene, config, constants, eventBus, StrokeManager, ConnectionDetector, LoopDetector, QiFlowEngine, InkBar
+ * @dependencies Scene, config, constants, eventBus, StrokeManager, ConnectionDetector, LoopDetector, QiFlowEngine, SpiritManager, InkBar, ParticleBurst, AudioManager
  * @status complete
  */
 
@@ -15,7 +18,10 @@ import { StrokeManager } from '../entities/StrokeManager.js';
 import { ConnectionDetector } from '../systems/ConnectionDetector.js';
 import { LoopDetector } from '../systems/LoopDetector.js';
 import { QiFlowEngine } from '../effects/QiFlowEngine.js';
+import { SpiritManager } from '../entities/SpiritManager.js';
 import { InkBar } from '../ui/InkBar.js';
+import { ParticleBurst } from '../effects/ParticleBurst.js';
+import { AudioManager } from '../core/AudioManager.js';
 
 /** 回路光晕持续时间（秒） */
 const GLOW_DURATION = 0.8;
@@ -37,8 +43,22 @@ export class PlayScene extends Scene {
     /** @type {QiFlowEngine} 气流引擎——光点沿回路流动 */
     this._qiFlow = new QiFlowEngine();
 
+    /** @type {SpiritManager} 墨灵管理器——回路闭合时诞生墨灵 */
+    this._spiritMgr = new SpiritManager();
+
+    /** @type {ParticleBurst} 粒子爆发效果——墨灵诞生时散射 */
+    this._particleBurst = new ParticleBurst();
+
+    /** @type {AudioManager} 音效管理器——OscillatorNode程序生成音效 */
+    this._audioMgr = new AudioManager();
+
     /** @type {InkBar} 底部墨色选择栏 */
     this._inkBar = new InkBar(this.width, this.height);
+
+    // 墨灵>=3时解锁金墨
+    this._spiritMgr.setUnlockJinCallback(() => {
+      if (this._inkBar) this._inkBar.unlockJin();
+    });
 
     /** @type {Object|null} 当前正在画的笔画 */
     this._currentStroke = null;
@@ -59,7 +79,7 @@ export class PlayScene extends Scene {
      */
     this._nodePositions = new Map();
 
-    // 监听回路检测事件——添加光晕特效 + 气流光点
+    // 监听回路检测事件——添加光晕特效 + 气流光点 + 墨灵诞生 + 粒子爆发 + 音效
     this._unsubLoop = eventBus.on(EVENTS.LOOP_DETECTED, (data) => {
       this._glows.push({
         nodes: data.nodes,
@@ -67,6 +87,32 @@ export class PlayScene extends Scene {
       });
       // 为回路创建气流光点
       this._qiFlow.addLoop(data);
+
+      // 在回路中心诞生墨灵
+      this._spiritMgr.spawnSpirit(data, this._inkType);
+
+      // 计算回路中心坐标（用于粒子爆发）
+      const nodes = data.loop.nodes;
+      let cx = 0;
+      let cy = 0;
+      for (const n of nodes) {
+        cx += n.x;
+        cy += n.y;
+      }
+      cx /= nodes.length;
+      cy /= nodes.length;
+
+      // 触发粒子爆发（使用当前墨色）
+      const inkConf = INK_CONFIG[this._inkType] || INK_CONFIG[INK_TYPES.XUAN];
+      this._particleBurst.trigger(cx, cy, inkConf.color);
+
+      // 播放回路闭合音
+      this._audioMgr.playLoopClose();
+
+      // 延迟播放诞生音（闭合音之后100ms）
+      setTimeout(() => {
+        this._audioMgr.playSpiritBorn();
+      }, 100);
     });
 
     // 生成宣纸纹理（离屏Canvas，一次性生成）
@@ -74,7 +120,7 @@ export class PlayScene extends Scene {
   }
 
   /**
-   * 每帧更新——处理输入、收集笔画点
+   * 每帧更新——处理输入、检测墨灵点击、收集笔画点
    * @param {number} dt
    * @param {import('../core/InputManager.js').InputManager} input
    */
@@ -89,13 +135,26 @@ export class PlayScene extends Scene {
     // ② 判断输入是否在墨栏区域——是则不开始笔画
     const inBar = this._inkBar.containsPoint(input.x, input.y);
 
-    // 开始新笔画（墨栏区域不触发）
+    // ③ 墨灵点击检测（在笔画逻辑之前，优先级更高）
     if (input.justPressed && !inBar) {
-      this._currentStroke = {
-        points: [{ x: input.x, y: input.y, time: this._time }],
-        inkType: this._inkType,
-      };
-      eventBus.emit(EVENTS.STROKE_START, { x: input.x, y: input.y });
+      const hitSpirit = this._spiritMgr.hitTest(input.x, input.y, this._time);
+      if (hitSpirit) {
+        // 命中墨灵 → 触发欢喜反应 + 播放点击音
+        this._spiritMgr.react(hitSpirit, this._time);
+        this._audioMgr.playSpiritTap();
+        // 标记输入已消费（不开始笔画）
+        // 通过不进入下方的笔画逻辑来实现
+      } else {
+        // 未命中墨灵 → 开始新笔画
+        this._currentStroke = {
+          points: [{ x: input.x, y: input.y, time: this._time }],
+          inkType: this._inkType,
+        };
+        eventBus.emit(EVENTS.STROKE_START, { x: input.x, y: input.y });
+
+        // 首次触摸时初始化AudioContext（需要在用户交互后创建）
+        this._audioMgr.init();
+      }
     }
 
     // 持续记录笔画点（手指移动中）
@@ -145,10 +204,16 @@ export class PlayScene extends Scene {
 
     // 更新气流光点
     this._qiFlow.update(dt);
+
+    // 更新墨灵行为状态机
+    this._spiritMgr.update(dt, this._nodePositions);
+
+    // 更新粒子爆发效果
+    this._particleBurst.update(dt);
   }
 
   /**
-   * 渲染——宣纸背景 → 已有笔画 → 连接线 → 气流光点 → 回路光晕 → 当前笔画 → 墨色栏
+   * 渲染——宣纸背景 → 已有笔画 → 连接线 → 气流光点 → 墨灵 → 粒子爆发 → 回路光晕 → 当前笔画 → 墨色栏
    * @param {CanvasRenderingContext2D} ctx
    */
   render(ctx) {
@@ -169,15 +234,21 @@ export class PlayScene extends Scene {
     // 4. 气流光点（在连接线和光晕之间）
     this._qiFlow.render(ctx);
 
-    // 5. 回路光晕特效
+    // 5. 墨灵（在气流光点之后、粒子爆发之前）
+    this._spiritMgr.render(ctx, this._time);
+
+    // 6. 粒子爆发效果（在墨灵之后渲染）
+    this._particleBurst.render(ctx);
+
+    // 7. 回路光晕特效
     this._renderGlows(ctx);
 
-    // 6. 当前正在画的笔画（实时反馈）
+    // 8. 当前正在画的笔画（实时反馈）
     if (this._currentStroke) {
       this._renderStroke(ctx, this._currentStroke);
     }
 
-    // 7. 底部墨色选择栏（最顶层，覆盖画布）
+    // 9. 底部墨色选择栏（最顶层，覆盖画布）
     this._inkBar.render(ctx);
   }
 
@@ -424,6 +495,9 @@ export class PlayScene extends Scene {
     this._connDetector.clear();
     this._loopDetector.clear();
     this._qiFlow.clear();
+    this._spiritMgr.clear();
+    this._particleBurst.clear();
+    this._audioMgr.dispose();
     this._inkBar = null;
     this._glows = [];
     this._nodePositions.clear();

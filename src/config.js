@@ -101,6 +101,56 @@ export const config = {
     glowColor: 'rgba(255,215,0,0.7)',
   },
 
+  /** 墨灵参数 */
+  spirit: {
+    /** 墨灵渲染/碰撞半径（px） */
+    radius: 12,
+    /** 诞生膨胀动画时长（秒） */
+    bornDuration: 1.0,
+    /** idle时上下浮动幅度（px） */
+    floatAmp: 3,
+    /** idle时上下浮动频率 */
+    floatFreq: 2.0,
+    /** idle时呼吸缩放幅度（比例，1.0 ± 此值） */
+    breathAmp: 0.08,
+    /** idle时呼吸频率 */
+    breathFreq: 1.5,
+    /** 漫游移动速度（px/s） */
+    wanderSpeed: 15,
+    /** 漫游最大距离（px，从home出发） */
+    wanderMaxDist: 80,
+    /** 漫游持续时间范围（秒） */
+    wanderDuration: [3, 5],
+    /** idle→wander 转换概率（每秒） */
+    idleToWanderChance: 0.05,
+    /** 外发光模糊半径（shadowBlur） */
+    glowBlur: 10,
+    /** 解锁金墨所需墨灵数量 */
+    unlockJinCount: 3,
+  },
+
+  /** 粒子爆发参数 */
+  particle: {
+    /** 粒子数量范围 [min, max] */
+    count: [8, 12],
+    /** 初速度范围 [min, max] px/s */
+    speed: [40, 80],
+    /** 粒子生命周期（秒） */
+    life: 0.5,
+    /** 初始半径（px） */
+    radius: 3,
+    /** 发光模糊半径（shadowBlur） */
+    glowBlur: 4,
+  },
+
+  /** 音效参数 */
+  audio: {
+    /** 是否启用音效 */
+    enabled: true,
+    /** 主音量（0~1） */
+    masterVolume: 0.3,
+  },
+
   /** 调试模式 */
   debug: {
     enabled: false,
