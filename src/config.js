@@ -122,9 +122,17 @@ export const config = {
     /** 漫游持续时间范围（秒） */
     wanderDuration: [3, 5],
     /** idle→wander 转换概率（每秒） */
-    idleToWanderChance: 0.05,
+    idleToWanderChance: 0.12,
+    /** 漫游结束后继续探索的概率 */
+    exploreChance: 0.2,
+    /** 墨灵间排斥力系数（防止扎堆） */
+    repulsionStrength: 1.0,
     /** 外发光模糊半径（shadowBlur） */
     glowBlur: 10,
+    /** 不同稀有度的发光强度 */
+    rarityGlow: { 1: 10, 2: 14, 3: 18, 4: 22 },
+    /** 墨龙环绕粒子数（★★★★特效） */
+    orbitParticleCount: 3,
     /** 解锁金墨所需墨灵数量 */
     unlockJinCount: 3,
   },
@@ -248,5 +256,15 @@ export const config = {
     enabled: false,
     showFPS: false,
     showHitbox: false,
+  },
+
+  /** 画布摄像机参数（缩放+平移） */
+  camera: {
+    /** 最小缩放比例 */
+    minScale: 0.4,
+    /** 最大缩放比例 */
+    maxScale: 2.0,
+    /** 平滑过渡系数（0~1，越小越平滑） */
+    smoothFactor: 0.15,
   },
 };

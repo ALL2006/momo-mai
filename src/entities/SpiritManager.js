@@ -36,14 +36,20 @@ class Spirit {
    * @param {number} y - 诞生位置Y（回路中心）
    * @param {string} spiritType - 墨灵类型（SPIRIT_TYPES枚举）
    * @param {number} now - 诞生时刻（全局时间秒）
+   * @param {number} bornFromX - 飞入起点X（回路边缘节点）
+   * @param {number} bornFromY - 飞入起点Y（回路边缘节点）
    */
-  constructor(x, y, spiritType, now) {
+  constructor(x, y, spiritType, now, bornFromX, bornFromY) {
     /** 中心位置（诞生点=回路中心） */
     this.x = x;
     this.y = y;
     /** 诞生点（漫游的锚点） */
     this.homeX = x;
     this.homeY = y;
+
+    /** 诞生飞入起点（回路边缘随机一个节点） */
+    this.bornFromX = bornFromX;
+    this.bornFromY = bornFromY;
 
     /** 墨灵类型（SPIRIT_TYPES枚举） */
     this.spiritType = spiritType;
@@ -230,11 +236,16 @@ export class SpiritManager {
     cx /= nodes.length;
     cy /= nodes.length;
 
+    // 随机选择回路的一个节点作为飞入起点
+    const bornIdx = Math.floor(Math.random() * nodes.length);
+    const bornFromX = nodes[bornIdx].x;
+    const bornFromY = nodes[bornIdx].y;
+
     // 判定墨灵类型
     const spiritType = SpiritManager.determineSpiritType(data, inkType, existingLoops || []);
 
     const now = performance.now() / 1000;
-    const spirit = new Spirit(cx, cy, spiritType, now);
+    const spirit = new Spirit(cx, cy, spiritType, now, bornFromX, bornFromY);
     this._spirits.push(spirit);
 
     // 触发墨灵诞生事件
@@ -369,7 +380,7 @@ export class SpiritManager {
   // ──────────────────────────────────────────
 
   /**
-   * 每帧更新所有墨灵的行为状态机
+   * 每帧更新所有墨灵的行为状态机 + 墨灵间排斥力
    * @param {number} dt - 帧间隔（秒）
    * @param {Map<string, {x:number, y:number}>} nodePositions - 节点坐标映射（未来扩展用）
    */
@@ -387,6 +398,48 @@ export class SpiritManager {
         case 'wander':
           this._updateWander(s, dt);
           break;
+      }
+    }
+
+    // 墨灵间排斥力——防止扎堆
+    this._updateRepulsion();
+  }
+
+  /**
+   * 墨灵间排斥力——距离过近时互相推开
+   * 简单的O(n²)成对检测，墨灵数量少时性能可接受
+   */
+  _updateRepulsion() {
+    const spirits = this._spirits;
+    const strength = this._cfg.repulsionStrength || 1.0;
+
+    for (let i = 0; i < spirits.length; i++) {
+      for (let j = i + 1; j < spirits.length; j++) {
+        const a = spirits[i];
+        const b = spirits[j];
+        // born阶段不参与排斥
+        if (a.phase === 'born' || b.phase === 'born') continue;
+
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        const minDist = a.radius + b.radius + 10; // 最小间距=两个半径+10px缓冲
+
+        if (dist < minDist && dist > 0.01) {
+          // 推开距离的一半
+          const push = (minDist - dist) * 0.5 * strength;
+          const nx = dx / dist;
+          const ny = dy / dist;
+          a.x -= nx * push;
+          a.y -= ny * push;
+          b.x += nx * push;
+          b.y += ny * push;
+          // 同步更新锚点，避免被推开后又弹回
+          a.homeX = a.x;
+          a.homeY = a.y;
+          b.homeX = b.x;
+          b.homeY = b.y;
+        }
       }
     }
   }
@@ -419,8 +472,8 @@ export class SpiritManager {
   }
 
   /**
-   * wander阶段：从home向外缓慢移动，超时或超距后回到idle
-   * 使用每种墨灵的差异化行为参数
+   * wander阶段：从当前位置向外缓慢移动，超时或超距后更新锚点到新位置
+   * 漫游结束后有概率继续探索（不回原点），墨灵逐步扩散到全图
    * @param {Spirit} s
    * @param {number} dt
    */
@@ -439,11 +492,30 @@ export class SpiritManager {
       (s.x - s.homeX) ** 2 + (s.y - s.homeY) ** 2
     );
 
-    // 到达最大距离或超时 → 回到idle（使用墨灵类型的差异化最大距离）
+    // 到达最大距离或超时 → 更新锚点到新位置（不回原点）
     if (distFromHome >= beh.wanderMaxDist || s.wanderTimer >= s.wanderTotal) {
-      s.phase = 'idle';
-      s.x = s.homeX;
-      s.y = s.homeY;
+      // 边界约束：不跑出画布可见区域
+      const canvasW = config.canvas.designWidth;
+      const canvasH = config.canvas.designHeight;
+      const margin = s.radius * 2;
+      s.x = Math.max(margin, Math.min(canvasW - margin, s.x));
+      s.y = Math.max(margin, Math.min(canvasH - margin, s.y));
+
+      // 更新锚点为新位置——墨灵不再回到原点
+      s.homeX = s.x;
+      s.homeY = s.y;
+
+      // 20%概率随机改变方向继续漫游（"探索"行为）
+      if (Math.random() < (this._cfg.exploreChance || 0.2)) {
+        s.angle = Math.random() * Math.PI * 2;
+        s.wanderTimer = 0;
+        s.wanderTotal = randRange(
+          this._cfg.wanderDuration[0] * 0.5,
+          this._cfg.wanderDuration[1] * 0.8
+        );
+      } else {
+        s.phase = 'idle';
+      }
     }
   }
 
@@ -473,6 +545,19 @@ export class SpiritManager {
       let renderX = s.x;
       let renderY = s.y;
 
+      // born阶段：前半段从回路边缘飞入中心，后半段膨胀
+      if (s.phase === 'born') {
+        const bornProgress = Math.min(s.age / cfg.bornDuration, 1);
+        // 前半段(0~0.5)：飞入动画——从bornFrom位置到home位置
+        if (bornProgress < 0.5) {
+          const flyT = bornProgress / 0.5; // 0→1
+          const easeT = flyT * flyT * (3 - 2 * flyT); // smoothstep缓入缓出
+          renderX = s.bornFromX + (s.homeX - s.bornFromX) * easeT;
+          renderY = s.bornFromY + (s.homeY - s.bornFromY) * easeT;
+        }
+        // 后半段保持中心位置
+      }
+
       if (s.phase === 'idle' || s.phase === 'wander') {
         renderY += Math.sin(globalTime * beh.floatFreq + s.breathPhase) * beh.floatAmp;
       }
@@ -491,7 +576,9 @@ export class SpiritManager {
       }
 
       // 欢喜反应：叠加弹跳缩放
-      let glowBlur = cfg.glowBlur;
+      // 稀有度差异化发光强度
+      const rarityGlow = cfg.rarityGlow || { 1: 10, 2: 14, 3: 18, 4: 22 };
+      let glowBlur = rarityGlow[s.spiritConf.rarity] || cfg.glowBlur;
       const REACT_DURATION = 0.4;
       if (s.reacting) {
         const reactElapsed = globalTime - s.reactStart;
@@ -534,6 +621,58 @@ export class SpiritManager {
       } else {
         // 无图片 → fallback形状绘制
         this._drawFallback(ctx, renderRadius, s.spiritType, inkConf, glowBlur);
+      }
+
+      // ─── 稀有度视觉特效 ───
+      if (s.phase !== 'born' || s.age > cfg.bornDuration * 0.5) {
+        const rarity = s.spiritConf.rarity;
+
+        // ★★+ 稍大发光（已在上方glowBlur中处理，此处额外叠加光圈）
+        if (rarity >= 2) {
+          ctx.save();
+          ctx.globalAlpha = 0.15;
+          ctx.strokeStyle = inkConf.glowColor;
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.arc(0, 0, renderRadius * 1.3, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // ★★★ 墨凤：金色光环脉冲（sin周期缩放）
+        if (rarity >= 3) {
+          ctx.save();
+          const pulseScale = 1.4 + Math.sin(globalTime * 2.0 + s.breathPhase) * 0.15;
+          ctx.globalAlpha = 0.25 + Math.sin(globalTime * 2.0 + s.breathPhase) * 0.1;
+          ctx.strokeStyle = '#FFD700';
+          ctx.lineWidth = 2;
+          ctx.shadowColor = '#FFD700';
+          ctx.shadowBlur = 8;
+          ctx.beginPath();
+          ctx.arc(0, 0, renderRadius * pulseScale, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // ★★★★ 墨龙：金色粒子环绕（3个小光点绕圈）
+        if (rarity >= 4) {
+          ctx.save();
+          const orbitR = renderRadius * 1.6;
+          const orbitCount = this._cfg.orbitParticleCount || 3;
+          for (let p = 0; p < orbitCount; p++) {
+            const angle = (globalTime * 1.5) + (Math.PI * 2 / orbitCount) * p;
+            const px = Math.cos(angle) * orbitR;
+            const py = Math.sin(angle) * orbitR;
+            ctx.globalAlpha = 0.8;
+            ctx.fillStyle = '#FFD700';
+            ctx.shadowColor = '#FFD700';
+            ctx.shadowBlur = 6;
+            ctx.beginPath();
+            ctx.arc(px, py, 2.5, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        }
       }
 
       ctx.restore();

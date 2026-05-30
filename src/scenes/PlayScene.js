@@ -7,11 +7,12 @@
  *              飘字特效：墨灵诞生时"+1"金色文字上飘
  *              音效系统：回路闭合音+诞生音+点击音（OscillatorNode程序生成）
  *              UI覆盖层：左上角完成按钮 + 右上角图鉴按钮 + 底部墨色栏
+ *              画布缩放：双指pinch缩放+平移，Camera系统管理世界/屏幕坐标转换
  *              性能优化：已完成笔画离屏Canvas缓存，跳过逐笔画重绘
  *              笔画特效：起笔墨滴 + 收笔渐隐
  *              场景流转：完成按钮→EndScene / 图鉴按钮→GuideScene → 再画一幅→PlayScene
  * @exports PlayScene
- * @dependencies Scene, config, constants, eventBus, store, StrokeManager, ConnectionDetector, LoopDetector, QiFlowEngine, SpiritManager, InkBar, GuideButton, FinishButton, ParticleBurst, AudioManager, FloatText
+ * @dependencies Scene, config, constants, eventBus, store, Camera, StrokeManager, ConnectionDetector, LoopDetector, QiFlowEngine, SpiritManager, InkBar, GuideButton, FinishButton, ParticleBurst, AudioManager, FloatText
  * @status complete
  */
 
@@ -20,6 +21,7 @@ import { config } from '../config.js';
 import { INK_TYPES, INK_CONFIG, EVENTS } from '../constants.js';
 import { eventBus } from '../eventBus.js';
 import { store } from '../store.js';
+import { Camera } from '../core/Camera.js';
 import { StrokeManager } from '../entities/StrokeManager.js';
 import { ConnectionDetector } from '../systems/ConnectionDetector.js';
 import { LoopDetector } from '../systems/LoopDetector.js';
@@ -42,6 +44,9 @@ const CONNECTION_ALPHA = 0.4;
 export class PlayScene extends Scene {
   enter() {
     super.enter();
+
+    /** @type {Camera} 画布摄像机——管理缩放和平移 */
+    this._camera = new Camera();
 
     /** @type {StrokeManager} 笔画管理器 */
     this._strokeMgr = new StrokeManager();
@@ -177,14 +182,30 @@ export class PlayScene extends Scene {
   }
 
   /**
-   * 每帧更新——处理UI按钮 → 墨色栏 → 墨灵检测 → 笔画收集
-   * 输入优先级：墨色栏 > 图鉴按钮 > 完成按钮 > 墨灵点击 > 笔画绘制
+   * 每帧更新——处理双指缩放 → 墨色栏 → UI按钮 → 墨灵检测 → 笔画收集
+   * 输入优先级：双指缩放 > 墨色栏 > 图鉴按钮 > 完成按钮 > 墨灵点击 > 笔画绘制
    *
    * @param {number} dt
    * @param {import('../core/InputManager.js').InputManager} input
    */
   update(dt, input) {
     this._time += dt;
+
+    // ─── 0. 双指缩放/平移处理（最高优先级） ───
+    if (input.isPinching) {
+      if (input.pinchScale !== 0) {
+        this._camera.zoom(input.pinchScale, input._lastPinchCenter.x, input._lastPinchCenter.y);
+      }
+      if (input.panDx !== 0 || input.panDy !== 0) {
+        this._camera.pan(input.panDx, input.panDy);
+      }
+      input.resetPinchState();
+      // 双指期间不处理其他输入
+      this._camera.update(dt);
+      return;
+    }
+    input.resetPinchState();
+    this._camera.update(dt);
 
     // ─── ① 墨色栏（最高优先级，底部UI） ───
     this._inkBar.update(dt, input);
@@ -214,38 +235,42 @@ export class PlayScene extends Scene {
       this._strokeCount >= config.finishButton.minStrokes
     );
 
-    // ─── ④ 墨灵点击检测（在按钮之后，笔画之前） ───
+    // ─── ④ 墨灵点击检测（需要将屏幕坐标转换为世界坐标） ───
     if (input.justPressed && !inBar && !inputConsumed) {
-      const hitSpirit = this._spiritMgr.hitTest(input.x, input.y, this._time);
+      // 将屏幕坐标转换为世界坐标（用于墨灵hitTest）
+      const worldPos = this._camera.screenToWorld(input.x, input.y);
+      const hitSpirit = this._spiritMgr.hitTest(worldPos.x, worldPos.y, this._time);
       if (hitSpirit) {
         // 命中墨灵 → 触发欢喜反应 + 播放点击音
         this._spiritMgr.react(hitSpirit, this._time);
         this._audioMgr.playSpiritTap();
         // 标记输入已消费（不开始笔画）
       } else {
-        // 未命中墨灵 → 开始新笔画
+        // 未命中墨灵 → 开始新笔画（使用世界坐标）
+        const worldPt = this._camera.screenToWorld(input.x, input.y);
         this._currentStroke = {
-          points: [{ x: input.x, y: input.y, time: this._time }],
+          points: [{ x: worldPt.x, y: worldPt.y, time: this._time }],
           inkType: this._inkType,
         };
-        eventBus.emit(EVENTS.STROKE_START, { x: input.x, y: input.y });
+        eventBus.emit(EVENTS.STROKE_START, { x: worldPt.x, y: worldPt.y });
 
         // 首次触摸时初始化AudioContext（需要在用户交互后创建）
         this._audioMgr.init();
       }
     }
 
-    // ─── ⑤ 持续记录笔画点（手指移动中） ───
+    // ─── ⑤ 持续记录笔画点（手指移动中，转换为世界坐标） ───
     if (input.isDown && this._currentStroke) {
+      const worldPos = this._camera.screenToWorld(input.x, input.y);
       const pts = this._currentStroke.points;
       const last = pts[pts.length - 1];
-      const dx = input.x - last.x;
-      const dy = input.y - last.y;
+      const dx = worldPos.x - last.x;
+      const dy = worldPos.y - last.y;
       const dist = Math.sqrt(dx * dx + dy * dy);
 
       // 只有移动超过最小采样间距才记录，避免点堆积
       if (dist >= config.ink.minSampleDist) {
-        pts.push({ x: input.x, y: input.y, time: this._time });
+        pts.push({ x: worldPos.x, y: worldPos.y, time: this._time });
       }
     }
 
@@ -295,15 +320,22 @@ export class PlayScene extends Scene {
 
   /**
    * 渲染层级（从底到顶）：
-   * 宣纸背景 → 缓存笔画 → 连接线 → 气流光点 → 墨灵 → 粒子爆发 → 回路光晕 → 飘字 → 当前笔画 → 完成按钮 → 图鉴按钮 → 墨色栏
+   * [背景层-不受camera] 宣纸背景
+   * [世界层-camera变换] 缓存笔画 → 连接线 → 气流光点 → 墨灵 → 粒子爆发 → 回路光晕 → 飘字 → 当前笔画
+   * [UI层-不受camera] 完成按钮 → 图鉴按钮 → 墨色栏
    *
    * @param {CanvasRenderingContext2D} ctx
    */
   render(ctx) {
-    // 1. 宣纸纹理背景
+    // ─── 背景层：宣纸纹理（固定不动，不受camera影响） ───
     if (this._paperCanvas) {
       ctx.drawImage(this._paperCanvas, 0, 0);
     }
+
+    // ─── 世界层：应用camera变换 ───
+    ctx.save();
+    ctx.translate(this._camera.offsetX, this._camera.offsetY);
+    ctx.scale(this._camera.scale, this._camera.scale);
 
     // 2. 已完成的笔画（使用离屏Canvas缓存，性能优化）
     this._ensureStrokeCache();
@@ -334,7 +366,10 @@ export class PlayScene extends Scene {
       this._renderStroke(ctx, this._currentStroke, true);
     }
 
-    // 10. UI覆盖层（从底到顶：完成按钮 → 图鉴按钮 → 墨色栏）
+    ctx.restore();
+    // ─── 世界层结束 ───
+
+    // ─── UI层（不受camera影响） ───
     this._finishBtn.render(ctx);
     this._guideBtn.render(ctx);
     this._inkBar.render(ctx);
@@ -348,6 +383,7 @@ export class PlayScene extends Scene {
    * 确保笔画缓存是最新的——如果dirty则重建
    * 缓存策略：将所有已完成笔画渲染到离屏Canvas，主循环直接drawImage
    * 缓存的笔画不含呼吸动画（静态渲染），当前笔画仍然实时渲染
+   * 笔画缓存使用世界坐标（不受camera变换影响，render时由camera变换映射到屏幕）
    *
    * 性能收益：50条笔画×100个采样点 → 从5000次arc/fill降到1次drawImage
    */
@@ -355,8 +391,9 @@ export class PlayScene extends Scene {
     if (!this._strokeCacheDirty) return;
 
     const strokes = this._strokeMgr.getStrokes();
-    const w = Math.ceil(this.width);
-    const h = Math.ceil(this.height);
+    // 缓存画布使用设计稿尺寸（世界坐标系）
+    const w = Math.ceil(config.canvas.designWidth);
+    const h = Math.ceil(config.canvas.designHeight);
 
     // 如果画布尺寸变化或首次创建，重新创建离屏Canvas
     if (!this._strokeCache ||
@@ -745,5 +782,6 @@ export class PlayScene extends Scene {
     this._currentStroke = null;
     this._paperCanvas = null;
     this._strokeCache = null;
+    this._camera = null;
   }
 }
