@@ -149,9 +149,10 @@ export class ParticleBurst {
   }
 
   /**
-   * 渲染所有活跃粒子
-   * 每个粒子是一个发光圆点，透明度随生命衰减
-   * shadowBlur 控制发光范围，只在粒子渲染时使用
+   * 渲染所有活跃粒子（分批优化版）
+   * 分两批渲染以减少GPU状态切换：
+   *   第一批：所有粒子发光（shadowBlur一次性设置，2N次状态切换→2次）
+   *   第二批：所有粒子高光点（无shadowBlur）
    *
    * @param {CanvasRenderingContext2D} ctx
    */
@@ -159,42 +160,43 @@ export class ParticleBurst {
     const cfg = this._cfg;
     let hasActive = false;
 
-    // 第一遍：检查是否有活跃粒子（避免无意义的save/restore）
+    // 快速检查是否有活跃粒子（避免无意义的save/restore）
     for (let i = 0; i < this._pool.length; i++) {
       if (this._pool[i].active) { hasActive = true; break; }
     }
     if (!hasActive) return;
 
-    // 第二遍：渲染活跃粒子
+    // ─── 第一批：发光粒子（shadowBlur统一设置，所有粒子共享） ───
+    ctx.save();
+    ctx.shadowBlur = cfg.glowBlur;
     for (let i = 0; i < this._pool.length; i++) {
       const p = this._pool[i];
       if (!p.active) continue;
 
       const lifeRatio = p.life / p.maxLife;
-
-      ctx.save();
       ctx.globalAlpha = lifeRatio;
-
-      // 发光效果
       ctx.shadowColor = p.color;
-      ctx.shadowBlur = cfg.glowBlur;
-
-      // 粒子主体（发光圆点）
       ctx.fillStyle = p.color;
       ctx.beginPath();
       ctx.arc(p.x, p.y, Math.max(0.5, p.radius), 0, Math.PI * 2);
       ctx.fill();
+    }
+    ctx.restore();
 
-      // 中心高亮（白色小点，增强发光感）
-      ctx.shadowBlur = 0;
+    // ─── 第二批：中心高光点（无shadowBlur） ───
+    ctx.save();
+    ctx.fillStyle = '#ffffff';
+    for (let i = 0; i < this._pool.length; i++) {
+      const p = this._pool[i];
+      if (!p.active) continue;
+
+      const lifeRatio = p.life / p.maxLife;
       ctx.globalAlpha = lifeRatio * 0.6;
-      ctx.fillStyle = '#ffffff';
       ctx.beginPath();
       ctx.arc(p.x, p.y, Math.max(0.3, p.radius * 0.4), 0, Math.PI * 2);
       ctx.fill();
-
-      ctx.restore();
     }
+    ctx.restore();
   }
 
   /** 清空所有粒子（标记为不活跃） */

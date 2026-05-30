@@ -815,12 +815,31 @@ export class PlayScene extends Scene {
 
     ctx.fillStyle = inkConf.color;
 
-    if (breathing) {
+    const widthScale = breathing ? (0.3 + inkIntensity * 0.7) : 1.0;
+
+    // ─── 发光覆盖层（呼吸笔画专用） ───
+    // 优化：将所有圆点合并为一条路径，只触发一次shadowBlur计算
+    // 原：每个圆点+梯形都触发shadowBlur ≈ 100次 → 现：仅1次
+    if (breathing && points.length > 1) {
+      ctx.save();
       ctx.shadowColor = inkConf.glowColor;
       ctx.shadowBlur = 4;
+      ctx.fillStyle = inkConf.color;
+      ctx.globalAlpha *= 0.5;
+      ctx.beginPath();
+      for (let i = 0; i < points.length; i++) {
+        const p = points[i];
+        const breath = Math.sin(this._time * variant.breathFreq + i * 0.3) * variant.breathAmp;
+        const r = Math.max(0.5, (widths[i] + breath) / 2 * widthScale);
+        const cx = px(p), cy = py(p);
+        ctx.moveTo(cx + r, cy);
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      }
+      ctx.fill();
+      ctx.restore();
     }
 
-    const widthScale = breathing ? (0.3 + inkIntensity * 0.7) : 1.0;
+    // ─── 笔画主体（无shadowBlur，纯粹形绘制） ───
 
     // 起笔墨滴
     {
@@ -908,7 +927,6 @@ export class PlayScene extends Scene {
 
     if (alpha < 1) ctx.restore();
     if (breathing && this._inkMeter && inkIntensity < 1.0) ctx.restore();
-    if (breathing) { ctx.shadowBlur = 0; ctx.shadowColor = 'transparent'; }
   }
 
   _calcWidths(points) {

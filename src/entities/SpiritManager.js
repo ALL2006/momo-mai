@@ -1000,20 +1000,19 @@ export class SpiritManager {
         }
 
         // ★★★★ 金色粒子环绕（3个小光点绕圈）
+        // 优化：shadowBlur/shadowColor/fillStyle 提到循环外，3次状态设置→1次
         if (rarity >= 4) {
           ctx.save();
+          ctx.globalAlpha = 0.8;
+          ctx.fillStyle = '#FFD700';
+          ctx.shadowColor = '#FFD700';
+          ctx.shadowBlur = 6;
           const orbitR = renderRadius * 1.6;
           const orbitCount = this._cfg.orbitParticleCount || 3;
           for (let p = 0; p < orbitCount; p++) {
             const angle = (globalTime * 1.5) + (Math.PI * 2 / orbitCount) * p;
-            const px = Math.cos(angle) * orbitR;
-            const py = Math.sin(angle) * orbitR;
-            ctx.globalAlpha = 0.8;
-            ctx.fillStyle = '#FFD700';
-            ctx.shadowColor = '#FFD700';
-            ctx.shadowBlur = 6;
             ctx.beginPath();
-            ctx.arc(px, py, 2.5, 0, Math.PI * 2);
+            ctx.arc(Math.cos(angle) * orbitR, Math.sin(angle) * orbitR, 2.5, 0, Math.PI * 2);
             ctx.fill();
           }
           ctx.restore();
