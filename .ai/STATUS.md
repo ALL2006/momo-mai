@@ -1,7 +1,7 @@
 # 项目状态 — 墨脉 · 抖音AI创变者黑客松
 
 > 每轮AI会话结束后更新此文件。新AI启动时先读本文件。
-> 最后更新：2026-05-30（Session 020 — shadowBlur热路径优化+最终提交）
+> 最后更新：2026-05-30（Session 021 — 深度分析+美化背景图集成+部署）
 
 ## 完成度：100%（产品建议全部完成）+ 叙事系统扩展 + 多模式扩展
 
@@ -192,6 +192,38 @@ UI覆盖层      ██████████ 100%  — 完成（图鉴按钮+
 - P1 shadowBlur热路径优化(3处) → **已修复（Session 020）**
 - P2/P3 防御性编码+体验优化 ~34处 → 不影响功能
 
+## Session 021 美化图集成记录
+
+### 新增文件
+| # | 文件 | 用途 |
+|---|------|------|
+| 1 | src/utils/bgImage.js | 背景图加载+绘制工具（loadBgImage + drawBgImage） |
+| 2 | docs/beautification-plan.md | 美化方案计划文档 |
+
+### 集成17张美化背景图
+| # | 图片 | 场景 |
+|---|------|------|
+| 1 | bg-end-dark.jpg | EndScene 夜间水墨山水 |
+| 2 | bg-story-card.jpg | ChallengeManager 古卷故事卡 |
+| 3 | bg-menu-paper.jpg | MenuScene 宣纸叠加 |
+| 4 | bg-guide-panel.jpg | GuideScene 暗色丝绸面板 |
+| 5-8 | badge-rating-*.jpg | EndScene S/A/B/C评级印章 |
+| 9 | bg-challenge-bar.jpg | ChallengeManager 卷轴条 |
+| 10 | bg-mode-card.jpg | MenuScene 竹兰纹模式卡片 |
+| 11 | bg-archive.jpg | MenuScene 古籍档案面板 |
+| 12 | bg-spirit-scroll.jpg | GuideScene 墨灵卷轴 |
+| 13 | fx-realm-glow.jpg | 通用金光特效 |
+| 14 | bg-dark-overlay.jpg | 通用暗色遮罩 |
+| 15 | bg-inkbar.jpg | InkBar 砚台纹理 |
+| 16 | bg-stats-card.jpg | EndScene 统计卡片 |
+
+### 改动文件
+- `src/scenes/EndScene.js` — 夜间山水背景+评级印章+金色光环
+- `src/scenes/MenuScene.js` — 宣纸叠加+古籍面板+竹兰纹卡片
+- `src/scenes/GuideScene.js` — 暗色丝绸面板+水墨晕染遮罩
+- `src/systems/ChallengeManager.js` — 古卷故事卡+卷轴条
+- `src/ui/InkBar.js` — 砚台纹理背景
+
 ## Session 020 修复记录
 
 ### 已修复（3处 shadowBlur 热路径优化）
@@ -204,12 +236,13 @@ UI覆盖层      ██████████ 100%  — 完成（图鉴按钮+
 ## 提交状态
 
 - ✅ submit.zip (1.6MB) 就绪
-- ✅ 服务器 https://www.masyun.site/momo/?v=21 已部署
-- ✅ 源码 main 分支已 push
+- ✅ 服务器 https://www.masyun.site/momo/ 已部署（含17张美化图）
+- ✅ 源码 main 分支已 push（ee6b4cc）
 - ⏳ 海报 5.30 17:30 截止
 - ⏳ 作品 5.31 12:00 截止
 
 ## 下一步
 
-→ 比赛提交（海报+飞书文档+Demo视频）——非代码交付物
+→ Session 022：等待用户指定（项目已100%完工+部署）
+→ 比赛非代码交付物：海报+飞书文档+Demo视频
 → 作品硬性截止：5.31（明天）12:00
