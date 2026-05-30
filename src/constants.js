@@ -32,6 +32,10 @@ export const EVENTS = {
   /** 墨色切换 */
   INK_CHANGED: 'ink:changed',
 
+  /** 图鉴/结算 */
+  GUIDE_OPEN: 'guide:open',
+  GAME_END: 'game:end',
+
   /** 输入 */
   INPUT_TAP: 'input:tap',
   INPUT_SWIPE: 'input:swipe',

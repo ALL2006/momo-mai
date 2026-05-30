@@ -151,6 +151,56 @@ export const config = {
     masterVolume: 0.3,
   },
 
+  /** 图鉴按钮参数（右上角圆形按钮） */
+  guideButton: {
+    /** 按钮视觉半径（px） */
+    radius: 20,
+    /** 距边缘距离（px） */
+    margin: 16,
+    /** 背景色（半透明深色） */
+    bgColor: 'rgba(30,30,30,0.4)',
+    /** 图标颜色 */
+    iconColor: 'rgba(245,240,232,0.8)',
+    /** 碰撞半径（比视觉大，方便触摸点击） */
+    hitRadius: 28,
+  },
+
+  /** 完成按钮参数（左上角圆形按钮） */
+  finishButton: {
+    /** 按钮视觉半径（px） */
+    radius: 20,
+    /** 距边缘距离（px） */
+    margin: 16,
+    /** 背景色（半透明深色） */
+    bgColor: 'rgba(30,30,30,0.4)',
+    /** 图标颜色 */
+    iconColor: 'rgba(245,240,232,0.8)',
+    /** 碰撞半径 */
+    hitRadius: 28,
+    /** 显示按钮所需的最少笔画数 */
+    minStrokes: 1,
+  },
+
+  /** 结算场景参数 */
+  endScene: {
+    /** 背景色（深墨色） */
+    bgColor: '#1a1a1a',
+    /** 标题颜色 */
+    titleColor: 'rgba(245,240,232,0.9)',
+    /** 统计标签颜色 */
+    statsColor: 'rgba(245,240,232,0.65)',
+    /** 统计数值颜色（金色） */
+    statValueColor: 'rgba(255,215,0,0.85)',
+    /** 按钮背景色 */
+    buttonBg: 'rgba(245,240,232,0.08)',
+    /** 按钮边框色 */
+    buttonBorder: 'rgba(245,240,232,0.25)',
+    /** 按钮文字色 */
+    buttonTextColor: 'rgba(245,240,232,0.85)',
+    /** 按钮圆角半径（px） */
+    buttonRadius: 24,
+  },
+
   /** 调试模式 */
   debug: {
     enabled: false,

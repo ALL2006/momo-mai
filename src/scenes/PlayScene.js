@@ -5,8 +5,11 @@
  *              墨灵交互：点击墨灵触发欢喜反应（弹跳+亮度闪烁）
  *              粒子爆发：墨灵诞生时粒子散射
  *              音效系统：回路闭合音+诞生音+点击音（OscillatorNode程序生成）
+ *              UI覆盖层：左上角完成按钮 + 右上角图鉴按钮 + 底部墨色栏
+ *              性能优化：已完成笔画离屏Canvas缓存，跳过逐笔画重绘
+ *              场景流转：完成按钮 → 写入统计 → EndScene → 再画一幅 → PlayScene
  * @exports PlayScene
- * @dependencies Scene, config, constants, eventBus, StrokeManager, ConnectionDetector, LoopDetector, QiFlowEngine, SpiritManager, InkBar, ParticleBurst, AudioManager
+ * @dependencies Scene, config, constants, eventBus, store, StrokeManager, ConnectionDetector, LoopDetector, QiFlowEngine, SpiritManager, InkBar, GuideButton, FinishButton, ParticleBurst, AudioManager
  * @status complete
  */
 
@@ -14,12 +17,15 @@ import { Scene } from '../core/Scene.js';
 import { config } from '../config.js';
 import { INK_TYPES, INK_CONFIG, EVENTS } from '../constants.js';
 import { eventBus } from '../eventBus.js';
+import { store } from '../store.js';
 import { StrokeManager } from '../entities/StrokeManager.js';
 import { ConnectionDetector } from '../systems/ConnectionDetector.js';
 import { LoopDetector } from '../systems/LoopDetector.js';
 import { QiFlowEngine } from '../effects/QiFlowEngine.js';
 import { SpiritManager } from '../entities/SpiritManager.js';
 import { InkBar } from '../ui/InkBar.js';
+import { GuideButton } from '../ui/GuideButton.js';
+import { FinishButton } from '../ui/FinishButton.js';
 import { ParticleBurst } from '../effects/ParticleBurst.js';
 import { AudioManager } from '../core/AudioManager.js';
 
@@ -55,6 +61,12 @@ export class PlayScene extends Scene {
     /** @type {InkBar} 底部墨色选择栏 */
     this._inkBar = new InkBar(this.width, this.height);
 
+    /** @type {GuideButton} 右上角图鉴按钮 */
+    this._guideBtn = new GuideButton(this.width, this.height);
+
+    /** @type {FinishButton} 左上角完成按钮（画了至少1笔后显示） */
+    this._finishBtn = new FinishButton(this.width, this.height);
+
     // 墨灵>=3时解锁金墨
     this._spiritMgr.setUnlockJinCallback(() => {
       if (this._inkBar) this._inkBar.unlockJin();
@@ -79,8 +91,27 @@ export class PlayScene extends Scene {
      */
     this._nodePositions = new Map();
 
-    // 监听回路检测事件——添加光晕特效 + 气流光点 + 墨灵诞生 + 粒子爆发 + 音效
+    /** 游戏统计——笔画数量 */
+    this._strokeCount = 0;
+    /** 游戏统计——回路数量 */
+    this._loopCount = 0;
+
+    /** 是否正在切换场景（防止重复触发） */
+    this._transitioning = false;
+
+    // ─── 性能优化：离屏Canvas缓存已完成笔画 ───
+    /** @type {HTMLCanvasElement|null} 笔画缓存画布 */
+    this._strokeCache = null;
+    /** 缓存是否需要重建 */
+    this._strokeCacheDirty = true;
+    /** 缓存中已渲染的笔画数量（用于判断是否需要更新） */
+    this._cachedStrokeCount = 0;
+
+    // 监听回路检测事件——添加光晕特效 + 气流光点 + 墨灵诞生 + 粒子爆发 + 音效 + 统计
     this._unsubLoop = eventBus.on(EVENTS.LOOP_DETECTED, (data) => {
+      // 统计：回路+1
+      this._loopCount++;
+
       this._glows.push({
         nodes: data.nodes,
         startTime: this._time,
@@ -120,30 +151,51 @@ export class PlayScene extends Scene {
   }
 
   /**
-   * 每帧更新——处理输入、检测墨灵点击、收集笔画点
+   * 每帧更新——处理UI按钮 → 墨色栏 → 墨灵检测 → 笔画收集
+   * 输入优先级：墨色栏 > 图鉴按钮 > 完成按钮 > 墨灵点击 > 笔画绘制
+   *
    * @param {number} dt
    * @param {import('../core/InputManager.js').InputManager} input
    */
   update(dt, input) {
     this._time += dt;
 
-    // ① 先处理墨色栏输入（它自己检测点击并切换墨色）
+    // ─── ① 墨色栏（最高优先级，底部UI） ───
     this._inkBar.update(dt, input);
-    // 同步当前墨色（可能被InkBar切换了）
     this._inkType = this._inkBar.getCurrentInk();
 
-    // ② 判断输入是否在墨栏区域——是则不开始笔画
+    // 判断输入是否在墨栏区域
     const inBar = this._inkBar.containsPoint(input.x, input.y);
 
-    // ③ 墨灵点击检测（在笔画逻辑之前，优先级更高）
-    if (input.justPressed && !inBar) {
+    // ─── ② UI按钮（在墨灵和笔画之前处理） ───
+    let inputConsumed = false;
+
+    if (input.justPressed && !inBar && !this._transitioning) {
+      // 图鉴按钮检测
+      if (this._guideBtn.containsPoint(input.x, input.y)) {
+        this._guideBtn.update(dt, input);
+        inputConsumed = true;
+      }
+      // 完成按钮检测
+      else if (this._finishBtn.update(dt, input)) {
+        inputConsumed = true;
+        this._triggerEnd();
+      }
+    }
+
+    // ─── ③ 更新完成按钮可见性（至少画了1笔才显示） ───
+    this._finishBtn.setVisible(
+      this._strokeCount >= config.finishButton.minStrokes
+    );
+
+    // ─── ④ 墨灵点击检测（在按钮之后，笔画之前） ───
+    if (input.justPressed && !inBar && !inputConsumed) {
       const hitSpirit = this._spiritMgr.hitTest(input.x, input.y, this._time);
       if (hitSpirit) {
         // 命中墨灵 → 触发欢喜反应 + 播放点击音
         this._spiritMgr.react(hitSpirit, this._time);
         this._audioMgr.playSpiritTap();
         // 标记输入已消费（不开始笔画）
-        // 通过不进入下方的笔画逻辑来实现
       } else {
         // 未命中墨灵 → 开始新笔画
         this._currentStroke = {
@@ -157,7 +209,7 @@ export class PlayScene extends Scene {
       }
     }
 
-    // 持续记录笔画点（手指移动中）
+    // ─── ⑤ 持续记录笔画点（手指移动中） ───
     if (input.isDown && this._currentStroke) {
       const pts = this._currentStroke.points;
       const last = pts[pts.length - 1];
@@ -171,7 +223,7 @@ export class PlayScene extends Scene {
       }
     }
 
-    // 结束笔画
+    // ─── ⑥ 结束笔画 ───
     if (input.justReleased && this._currentStroke) {
       if (this._currentStroke.points.length > 1) {
         // 1. 添加到笔画管理器
@@ -180,40 +232,44 @@ export class PlayScene extends Scene {
           this._currentStroke.inkType
         );
 
-        // 2. 重新检测连接
+        // 统计：笔画+1
+        this._strokeCount++;
+
+        // 2. 标记笔画缓存需要重建
+        this._strokeCacheDirty = true;
+
+        // 3. 重新检测连接
         const allNodes = this._strokeMgr.getNodes();
         const result = this._connDetector.detect(allNodes);
 
-        // 3. 更新节点坐标映射
+        // 4. 更新节点坐标映射
         this._nodePositions.clear();
         for (const node of allNodes) {
           this._nodePositions.set(node.id, { x: node.x, y: node.y });
         }
 
-        // 4. 回路检测
+        // 5. 回路检测
         this._loopDetector.detect(result.adjacency, this._nodePositions);
       }
       this._currentStroke = null;
       eventBus.emit(EVENTS.STROKE_END);
     }
 
-    // 清理过期光晕
+    // ─── ⑦ 清理过期光晕 ───
     this._glows = this._glows.filter(
       g => (this._time - g.startTime) < GLOW_DURATION
     );
 
-    // 更新气流光点
+    // ─── ⑧ 更新子系统 ───
     this._qiFlow.update(dt);
-
-    // 更新墨灵行为状态机
     this._spiritMgr.update(dt, this._nodePositions);
-
-    // 更新粒子爆发效果
     this._particleBurst.update(dt);
   }
 
   /**
-   * 渲染——宣纸背景 → 已有笔画 → 连接线 → 气流光点 → 墨灵 → 粒子爆发 → 回路光晕 → 当前笔画 → 墨色栏
+   * 渲染层级（从底到顶）：
+   * 宣纸背景 → 缓存笔画 → 连接线 → 气流光点 → 墨灵 → 粒子爆发 → 回路光晕 → 当前笔画 → 完成按钮 → 图鉴按钮 → 墨色栏
+   *
    * @param {CanvasRenderingContext2D} ctx
    */
   render(ctx) {
@@ -222,35 +278,115 @@ export class PlayScene extends Scene {
       ctx.drawImage(this._paperCanvas, 0, 0);
     }
 
-    // 2. 所有已完成的笔画
-    const strokes = this._strokeMgr.getStrokes();
-    for (const stroke of strokes) {
-      this._renderStroke(ctx, stroke);
+    // 2. 已完成的笔画（使用离屏Canvas缓存，性能优化）
+    this._ensureStrokeCache();
+    if (this._strokeCache) {
+      ctx.drawImage(this._strokeCache, 0, 0);
     }
 
     // 3. 连接虚线（跨笔画的自动连接）
     this._renderConnections(ctx);
 
-    // 4. 气流光点（在连接线和光晕之间）
+    // 4. 气流光点
     this._qiFlow.render(ctx);
 
-    // 5. 墨灵（在气流光点之后、粒子爆发之前）
+    // 5. 墨灵
     this._spiritMgr.render(ctx, this._time);
 
-    // 6. 粒子爆发效果（在墨灵之后渲染）
+    // 6. 粒子爆发效果
     this._particleBurst.render(ctx);
 
     // 7. 回路光晕特效
     this._renderGlows(ctx);
 
-    // 8. 当前正在画的笔画（实时反馈）
+    // 8. 当前正在画的笔画（实时反馈，不缓存）
     if (this._currentStroke) {
-      this._renderStroke(ctx, this._currentStroke);
+      this._renderStroke(ctx, this._currentStroke, true);
     }
 
-    // 9. 底部墨色选择栏（最顶层，覆盖画布）
+    // 9. UI覆盖层（从底到顶：完成按钮 → 图鉴按钮 → 墨色栏）
+    this._finishBtn.render(ctx);
+    this._guideBtn.render(ctx);
     this._inkBar.render(ctx);
   }
+
+  // ──────────────────────────────────────────
+  //  离屏Canvas笔画缓存系统（性能优化核心）
+  // ──────────────────────────────────────────
+
+  /**
+   * 确保笔画缓存是最新的——如果dirty则重建
+   * 缓存策略：将所有已完成笔画渲染到离屏Canvas，主循环直接drawImage
+   * 缓存的笔画不含呼吸动画（静态渲染），当前笔画仍然实时渲染
+   *
+   * 性能收益：50条笔画×100个采样点 → 从5000次arc/fill降到1次drawImage
+   */
+  _ensureStrokeCache() {
+    if (!this._strokeCacheDirty) return;
+
+    const strokes = this._strokeMgr.getStrokes();
+    const w = Math.ceil(this.width);
+    const h = Math.ceil(this.height);
+
+    // 如果画布尺寸变化或首次创建，重新创建离屏Canvas
+    if (!this._strokeCache ||
+        this._strokeCache.width !== w ||
+        this._strokeCache.height !== h) {
+      this._strokeCache = document.createElement('canvas');
+      this._strokeCache.width = w;
+      this._strokeCache.height = h;
+      // 全量重建
+      this._cachedStrokeCount = 0;
+    }
+
+    const sctx = this._strokeCache.getContext('2d');
+
+    // 增量更新：只渲染新增的笔画（避免全量重绘）
+    if (this._cachedStrokeCount === 0) {
+      // 首次或resize后全量清除
+      sctx.clearRect(0, 0, w, h);
+    }
+
+    // 渲染新增的笔画到缓存（静态，不含呼吸动画）
+    for (let i = this._cachedStrokeCount; i < strokes.length; i++) {
+      this._renderStroke(sctx, strokes[i], false);
+    }
+
+    this._cachedStrokeCount = strokes.length;
+    this._strokeCacheDirty = false;
+  }
+
+  // ──────────────────────────────────────────
+  //  场景流转
+  // ──────────────────────────────────────────
+
+  /**
+   * 触发游戏结束——写入统计数据到store，切换到EndScene
+   * 统计数据：墨灵数量、笔画数量、回路数量
+   */
+  _triggerEnd() {
+    if (this._transitioning) return;
+    this._transitioning = true;
+
+    // 写入统计到 store
+    store.setStats({
+      spiritCount: this._spiritMgr.getSpiritCount(),
+      strokeCount: this._strokeCount,
+      loopCount: this._loopCount,
+    });
+
+    // 触发事件
+    eventBus.emit(EVENTS.GAME_END);
+
+    // 切换到 EndScene（动态导入，减小首屏体积）
+    import('./EndScene.js').then(({ EndScene }) => {
+      this.game.sceneManager.change(EndScene);
+    });
+  }
+
+  // ──────────────────────────────────────────
+  //  渲染方法
+  // ──────────────────────────────────────────
 
   /**
    * 渲染跨笔画的连接虚线
@@ -319,12 +455,13 @@ export class PlayScene extends Scene {
    * 用「圆+梯形」填充法实现变宽度平滑墨迹：
    * - 每个采样点画一个圆（半径=该点宽度/2），保证连接平滑
    * - 相邻点之间画梯形，实现宽度渐变过渡
-   * - 边缘叠加sin波动实现呼吸感
+   * - 边缘叠加sin波动实现呼吸感（可关闭，用于离屏缓存）
    *
    * @param {CanvasRenderingContext2D} ctx
    * @param {Object} stroke - 笔画数据 { points, inkType }
+   * @param {boolean} breathing - 是否启用呼吸动画（true=实时渲染，false=缓存渲染）
    */
-  _renderStroke(ctx, stroke) {
+  _renderStroke(ctx, stroke, breathing = true) {
     const points = stroke.points;
     if (points.length < 2) return;
 
@@ -333,18 +470,16 @@ export class PlayScene extends Scene {
     const inkConf = INK_CONFIG[inkType];
     // 不同墨色的呼吸差异化参数
     const variant = config.inkVariants[inkType] || config.inkVariants[INK_TYPES.XUAN];
-    const breathAmp = variant.breathAmp;
-    const breathFreq = variant.breathFreq;
 
     ctx.fillStyle = inkConf.color;
 
     // ① 每个点画圆，保证连接处平滑无断裂
     for (let i = 0; i < points.length; i++) {
       const p = points[i];
-      // 边缘呼吸波动：用sin函数让墨迹边缘微微颤动（参数随墨色变化）
-      const breath = Math.sin(
-        this._time * breathFreq + i * 0.3
-      ) * breathAmp;
+      // 边缘呼吸波动（缓存模式下跳过）
+      const breath = breathing
+        ? Math.sin(this._time * variant.breathFreq + i * 0.3) * variant.breathAmp
+        : 0;
       const r = Math.max(0.5, (widths[i] + breath) / 2);
 
       ctx.beginPath();
@@ -357,13 +492,13 @@ export class PlayScene extends Scene {
       const p0 = points[i - 1];
       const p1 = points[i];
 
-      // 每段的宽度也加上呼吸波动
-      const breath0 = Math.sin(
-        this._time * breathFreq + (i - 1) * 0.3
-      ) * breathAmp;
-      const breath1 = Math.sin(
-        this._time * breathFreq + i * 0.3
-      ) * breathAmp;
+      // 每段的宽度也加上呼吸波动（缓存模式下跳过）
+      const breath0 = breathing
+        ? Math.sin(this._time * variant.breathFreq + (i - 1) * 0.3) * variant.breathAmp
+        : 0;
+      const breath1 = breathing
+        ? Math.sin(this._time * variant.breathFreq + i * 0.3) * variant.breathAmp
+        : 0;
 
       const r0 = Math.max(0.5, (widths[i - 1] + breath0) / 2);
       const r1 = Math.max(0.5, (widths[i] + breath1) / 2);
@@ -467,13 +602,22 @@ export class PlayScene extends Scene {
   }
 
   /**
-   * 窗口resize回调——重新生成宣纸纹理
+   * 窗口resize回调——重新生成宣纸纹理 + 重建笔画缓存 + 重新布局UI
    * @param {number} width
    * @param {number} height
    */
   onResize(width, height) {
     this._generatePaperTexture();
+
+    // 标记笔画缓存需要全量重建（尺寸变了）
+    this._strokeCacheDirty = true;
+    this._cachedStrokeCount = 0;
+    this._strokeCache = null;
+
+    // UI重新布局
     this._inkBar.onResize(width, height);
+    this._guideBtn.onResize(width, height);
+    this._finishBtn.onResize(width, height);
   }
 
   pause() {
@@ -499,9 +643,12 @@ export class PlayScene extends Scene {
     this._particleBurst.clear();
     this._audioMgr.dispose();
     this._inkBar = null;
+    this._guideBtn = null;
+    this._finishBtn = null;
     this._glows = [];
     this._nodePositions.clear();
     this._currentStroke = null;
     this._paperCanvas = null;
+    this._strokeCache = null;
   }
 }

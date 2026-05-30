@@ -1,9 +1,10 @@
 /**
  * @module store
- * @description 集中状态管理——分数/关卡/设置等全局状态
+ * @description 集中状态管理——分数/关卡/设置/游戏统计等全局状态
+ *              PlayScene 结束时写入 stats，EndScene 读取展示
  * @exports store
  * @dependencies eventBus, storage
- * @status scaffold
+ * @status complete
  */
 
 import { eventBus } from './eventBus.js';
@@ -20,6 +21,15 @@ const defaultState = {
   settings: {
     soundEnabled: true,
     musicEnabled: true,
+  },
+  /** 游戏统计数据——PlayScene 写入，EndScene 读取 */
+  stats: {
+    /** 收集的墨灵数量 */
+    spiritCount: 0,
+    /** 画的笔画数量 */
+    strokeCount: 0,
+    /** 检测到的回路数量 */
+    loopCount: 0,
   },
 };
 
@@ -55,6 +65,15 @@ class Store {
     this.set('score', this._state.score + delta);
   }
 
+  /**
+   * 写入游戏统计数据（PlayScene 结束时调用）
+   * @param {{ spiritCount:number, strokeCount:number, loopCount:number }} stats
+   */
+  setStats(stats) {
+    this._state.stats = { ...stats };
+    this._save();
+  }
+
   /** 重置当前局（分数归零） */
   resetRun() {
     this._state.score = 0;
@@ -65,6 +84,10 @@ class Store {
     const saved = loadJSON(STORAGE_KEY);
     if (saved) {
       this._state = { ...defaultState, ...saved };
+      // 确保 stats 字段结构完整（兼容旧存档）
+      if (!this._state.stats) {
+        this._state.stats = { ...defaultState.stats };
+      }
     }
   }
 

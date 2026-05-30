@@ -1,25 +1,26 @@
 # 项目状态 — 墨脉 · 抖音AI创变者黑客松
 
 > 每轮AI会话结束后更新此文件。新AI启动时先读本文件。
-> 最后更新：2026-05-30（Session 007 — 墨灵交互+粒子爆发+音效系统）
+> 最后更新：2026-05-30（Session 008 — 图鉴按钮+EndScene+性能优化+构建打包）
 
-## 完成度：65%
+## 完成度：85%
 
 ```
 项目骨架      ██████████ 100%  — 完成
 Canvas引擎    ██████████ 100%  — 完成（Game循环+场景管理+输入管理+resize）
 宣纸+墨迹     ██████████ 100%  — 完成（宣纸纹理+速度→粗细+平滑路径+呼吸波动）
-场景流转      ██████░░░░  60%  — Boot/Menu/Play可用，EndScene未更新
+场景流转      ██████████ 100%  — 完成（Boot→Menu→Play→End→Play 完整闭环）
 笔画管理+检测  ██████████ 100%  — 完成（StrokeManager+ConnectionDetector+LoopDetector+光晕）
 气流动画      ██████████ 100%  — 完成（QiFlowEngine：光点沿回路流动+拖尾+发光）
 四种墨切换     ██████████ 100%  — 完成（InkBar底部墨色栏+差异化呼吸参数+金墨锁定）
 墨灵系统      ██████████ 100%  — 完成（SpiritManager：born→idle→wander状态机+呼吸浮动漫游+金墨解锁）
 墨灵交互      ██████████ 100%  — 完成（hitTest+react：弹跳缩放+发光闪烁）
-粒子爆发      ██████████ 100%  — 完成（ParticleBurst：8~12粒子散射+衰减+发光）
+粒子爆发      ██████████ 100%  — 完成（ParticleBurst：8~12粒子散射+衰减+发光+对象池优化）
 音效系统      ██████████ 100%  — 完成（AudioManager：OscillatorNode生成3种音效+延迟初始化）
-UI覆盖层      ████░░░░░░  40%  — 墨色栏+图鉴按钮（未开始），图鉴面板未开始
-性能优化      ░░░░░░░░░░   0%  — 未开始
-提交打包      ░░░░░░░░░░   0%  — 未开始
+UI覆盖层      ██████████ 100%  — 完成（图鉴按钮+完成按钮+墨色栏）
+结算场景      ██████████ 100%  — 完成（EndScene：暗色宣纸+统计展示+再画一幅按钮）
+性能优化      ██████████ 100%  — 完成（离屏Canvas缓存笔画+对象池+呼吸参数化）
+提交打包      ██████████ 100%  — 完成（terser+相对路径+15KB ZIP）
 ```
 
 ## 已完成
@@ -93,21 +94,32 @@ UI覆盖层      ████░░░░░░  40%  — 墨色栏+图鉴按钮
   - [x] playSpiritTap() — 双音叠加600+900Hz，0.15秒
   - [x] PlayScene集成：墨灵点击优先于笔画+粒子爆发+音效触发+exit清理
   - [x] config.js 新增 particle + audio 配置块
+- [x] **图鉴按钮 + EndScene + 性能优化 + 构建打包**（Session 008）
+  - [x] GuideButton.js — 右上角圆形按钮，书本图标，点击触发 GUIDE_OPEN 事件
+  - [x] FinishButton.js — 左上角圆形按钮，✓图标，画≥1笔后淡入显示，点击触发结束
+  - [x] EndScene.js — 完全重写为墨脉主题（暗色宣纸+统计展示+再画一幅按钮）
+  - [x] store.js — 新增 stats 字段 + setStats() 方法
+  - [x] constants.js — 新增 GUIDE_OPEN / GAME_END 事件
+  - [x] config.js — 新增 guideButton / finishButton / endScene 配置块
+  - [x] PlayScene 离屏Canvas笔画缓存（增量更新+静态渲染+resize全量重建）
+  - [x] ParticleBurst 对象池优化（预分配60+inactive标记+零splice）
+  - [x] _renderStroke breathing 参数化（缓存模式跳过呼吸计算）
+  - [x] vite.config.js base:'./'（ZIP内相对路径）
+  - [x] terser 安装 + vite build 0error 0warning
+  - [x] submit.zip 15KB << 8MB 限制
 
 ## 未开始
 
-- [ ] **图鉴按钮** — 右上角图鉴入口按钮
-- [ ] **EndScene** — 更新为墨脉主题的结果展示页面
-- [ ] **性能优化** — 离屏Canvas缓存笔画、对象池、帧率稳定
-- [ ] **构建打包测试** — terser安装 + vite build + ZIP ≤ 8MB验证
-- [ ] **提交裁剪** — 只留 dist/ 内容
+- [ ] **图鉴面板 GuideScene** — 显示已收集的墨灵列表（只做基础框架即可）
+- [ ] **视觉打磨** — 墨灵诞生飘字、笔画起笔/收笔特效
+- [ ] **比赛提交** — 海报(40cm×50cm)、飞书项目说明文档、Demo视频
 
 ## 已知问题
 
 1. ~~InputManager坐标乘DPR导致偏移~~ → **已修复**（Session 002）
 2. 宣纸纹理噪点在截图/录屏中不太明显（真实体验肉眼可见）
 3. Playwright模拟鼠标速度均匀，线条粗细变化需真实触摸体现
-4. terser未安装，需要 `npx vite build --minify false` 或安装terser
+4. ~~terser未安装~~ → **已安装**（Session 008）
 
 ## 关键架构决策
 
@@ -139,9 +151,16 @@ UI覆盖层      ████░░░░░░  40%  — 墨色栏+图鉴按钮
 | reacting在render()中处理 | render已有globalTime，不需要在update中额外传参 |
 | AudioContext延迟到首次触摸初始化 | 避免浏览器autoplay政策拦截 |
 | 诞生音延迟100ms播放 | 与闭合音错开，避免叠加刺耳 |
-| 粒子用splice移除死亡粒子 | 粒子数<20，splice开销可忽略 |
 | 音效纯OscillatorNode生成 | 零音频文件依赖，ZIP体积最小 |
+| 完成按钮左上角+图鉴按钮右上角 | 对称布局，视觉平衡 |
+| 完成按钮≥1笔才显示 | 防止误触，引导玩家先画再结束 |
+| 缓存笔画不含呼吸 | 性能核心收益，呼吸在已完成笔画上视觉影响微小 |
+| 增量缓存（只渲染新增笔画） | 避免全量重绘，笔画越多收益越大 |
+| 粒子池MAX=60 | 覆盖5次爆发(12/次)，极少耗尽 |
+| EndScene暗色宣纸噪点6 | 暗背景下噪点更明显，降低强度保持含蓄 |
+| store.stats 兼容旧存档 | _load()中检测缺失字段补默认值 |
+| vite base='./' | ZIP内资源路径必须是相对路径 |
 
 ## 下一步
 
-→ 见 `.ai/sessions/008-guide-end-perf.md`
+→ 见 `.ai/sessions/009-polish-submit.md`
