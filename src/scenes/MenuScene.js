@@ -1494,40 +1494,42 @@ export class MenuScene extends Scene {
     ctx.fillRect(0, 0, width, height);
 
     const cx = width / 2;
-    const cy = height * 0.40;
+    const cy = height * 0.36; // 整体上移
 
-    // 装饰线
-    ctx.strokeStyle = 'rgba(196,149,58,0.2)';
-    ctx.lineWidth = 0.5;
+    // 上装饰线（与标题间距拉大）
+    ctx.strokeStyle = 'rgba(196,149,58,0.25)';
+    ctx.lineWidth = 0.6;
     ctx.beginPath();
-    ctx.moveTo(cx - 60, cy - 50);
-    ctx.lineTo(cx + 60, cy - 50);
+    ctx.moveTo(cx - 70, cy - 48);
+    ctx.lineTo(cx + 70, cy - 48);
     ctx.stroke();
 
-    // 标题
-    ctx.fillStyle = 'rgba(26,26,26,0.85)';
-    ctx.font = 'bold 24px serif';
+    // 标题（放大+加间距）
+    ctx.fillStyle = 'rgba(26,26,26,0.88)';
+    ctx.font = 'bold 26px serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('墨脉创世传说', cx, cy - 30);
+    ctx.fillText('墨脉创世传说', cx, cy - 18);
 
-    // 副标题
+    // 副标题（放大+间距）
     ctx.fillStyle = 'rgba(26,26,26,0.45)';
-    ctx.font = '13px serif';
-    ctx.fillText('一段关于墨与灵的起源故事', cx, cy + 8);
+    ctx.font = '14px serif';
+    ctx.fillText('一段关于墨与灵的起源故事', cx, cy + 18);
 
-    // 装饰线
+    // 下装饰线（与标题间距拉大）
+    ctx.strokeStyle = 'rgba(196,149,58,0.25)';
+    ctx.lineWidth = 0.6;
     ctx.beginPath();
-    ctx.moveTo(cx - 60, cy + 32);
-    ctx.lineTo(cx + 60, cy + 32);
+    ctx.moveTo(cx - 70, cy + 42);
+    ctx.lineTo(cx + 70, cy + 42);
     ctx.stroke();
 
-    // 点击提示（带呼吸闪烁）
+    // 点击提示（放大+下移更多，与装饰线拉开距离）
     const blink = 0.5 + Math.sin(this._time * 2.5) * 0.2;
     ctx.globalAlpha = blink;
     ctx.fillStyle = 'rgba(26,26,26,0.6)';
-    ctx.font = '16px serif';
-    ctx.fillText('点击开始', cx, cy + 75);
+    ctx.font = '17px serif';
+    ctx.fillText('点击开始', cx, cy + 85);
 
     ctx.restore();
   }
