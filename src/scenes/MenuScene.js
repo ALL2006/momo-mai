@@ -20,6 +20,130 @@ import { SaveManager } from '../systems/SaveManager.js';
 import { InkScroll } from '../effects/InkScroll.js';
 import { loadBgImage, drawBgImage } from '../utils/bgImage.js';
 
+/** 执笔秘籍章节内容（结构化，供Canvas渲染） */
+const GUIDE_SECTIONS = [
+  {
+    title: '壹·墨脉世界',
+    blocks: [
+      { type: 'text', content: '墨脉是一片由笔墨构成的生灵世界。' },
+      { type: 'text', content: '你执笔于宣纸之上，画下笔画——笔画首尾相连，便形成经脉。灵气在经脉中流转不息。当两条经脉交汇，交汇之处便会诞生一种生灵——墨灵。' },
+      { type: 'text', content: '墨灵不是画出来的，而是经脉交汇后自然生成的。你只管画，灵气自会感应。' },
+      { type: 'text', content: '每一种墨灵有不同的性情：有的温顺如墨鱼，只在近处游荡；有的灵动如墨蝶，翩翩远去；有的沉静如墨龟，缓缓呼吸；更有传说中的墨龙，若你能画出嵌套回路——回路之内再套回路——便有机会唤醒它。' },
+      { type: 'text', content: '你的每一次落笔，都在书写一卷只属于你的修行长卷。', style: 'emphasis' },
+    ],
+  },
+  {
+    title: '贰·自在墨绘',
+    subtitle: '无限画布，随心而画',
+    blocks: [
+      { type: 'heading', content: '第一课：画经脉' },
+      { type: 'text', content: '在宣纸上按住并滑动手指，便是在画经脉。松手后，笔画会缓缓淡去——但若你的笔画首尾相连，便会形成一条闭合回路。' },
+      { type: 'text', content: '回路一旦闭合，灵气便在其中流转。你会看到墨滴沿着经脉脉动，如心跳一般。' },
+
+      { type: 'heading', content: '第二课：唤醒墨灵' },
+      { type: 'text', content: '回路交汇之处，墨灵自生。两条经脉的交叉点，就是墨灵诞生的温床。' },
+      { type: 'text', content: '共有15种墨灵，4个稀有度（★至★★★★）。最稀有的墨龙（★★★★），需要金墨+嵌套回路才能唤醒，千载难逢。' },
+      { type: 'list', items: [
+        '墨鱼（★）— 任意圆形回路',
+        '墨蛇（★）— 长条形回路',
+        '墨蝶（★★）— 三角形回路',
+        '墨鹿（★）— 赭墨+圆形回路',
+        '墨熊（★★）— 赭墨+小回路',
+        '墨雀（★★）— 朱墨+圆形回路',
+        '墨狐（★★）— 朱墨+有尖角',
+        '墨鹤（★★）— 碧墨+长宽比>2.5',
+        '墨蛙（★）— 碧墨+圆形回路',
+        '墨龟（★★）— 青墨+圆形回路',
+        '墨鲸（★★）— 青墨+大回路',
+        '墨蛛（★★★）— 紫墨+节点>=5',
+        '墨蝠（★★★）— 紫墨+嵌套回路',
+        '墨凤（★★★）— 金墨+大回路',
+        '墨龙（★★★★）— 金墨+嵌套回路',
+      ]},
+
+      { type: 'heading', content: '第三课：融合之道' },
+      { type: 'text', content: '两只不同的墨灵靠近彼此，便会触发融合——两灵相融，新灵诞生。融合会回收墨量，让你能画更多笔画。善用融合，是高手的关键。' },
+
+      { type: 'heading', content: '第四课：七种墨色' },
+      { type: 'text', content: '你最初只有玄墨——纯粹的黑色。随着唤醒的墨灵越来越多，新的墨色逐一解锁：' },
+      { type: 'list', items: [
+        '玄墨（默认）— 平稳，万物之始',
+        '赭墨（3只墨灵）— 沉厚，笔画更粗',
+        '朱墨（5只墨灵）— 脉动更强',
+        '碧墨（8只墨灵）— 墨灵漫游更远',
+        '青墨（12只墨灵）— 墨量消耗低',
+        '紫墨（18只墨灵）— 可跨墨色融合',
+        '金墨（25只墨灵）— 传说墨灵将现',
+      ]},
+
+      { type: 'heading', content: '第五课：评级与境界' },
+      { type: 'text', content: '每局结束评级：S（150+）、A（80+）、B（40+）、C（15+）、D。★★★★墨龙的价值是★墨鱼的20倍。' },
+      { type: 'text', content: '跨局累计总分决定墨师境界：' },
+      { type: 'list', items: [
+        '初学墨童 → 识墨学徒 → 御墨行者',
+        '唤灵墨师 → 化境墨师 → 墨脉宗师',
+        '万灵墨圣 → 天墨之主',
+      ]},
+    ],
+  },
+  {
+    title: '叁·定纸修行',
+    subtitle: '有限画布，笔墨珍贵',
+    blocks: [
+      { type: 'text', content: '与自在墨绘规则相同，但有三个关键区别：' },
+      { type: 'text', content: '画布固定。你不再拥有无限延展的画布，而是在一张有限的宣纸上修行。每一笔都要斟酌。', style: 'emphasis' },
+      { type: 'text', content: '墨量减半。起始墨量只有自在墨绘的一半。笔墨珍贵，不可挥霍。', style: 'emphasis' },
+      { type: 'text', content: '栖息地生态。画布下方有栖息地，墨灵在那里安家。同类墨灵相互吸引，异类墨灵相互排斥，同种墨灵有几率繁衍后代。', style: 'emphasis' },
+      { type: 'text', content: '定纸修行考验的不是画的多少，而是画的精不精。' },
+    ],
+  },
+  {
+    title: '肆·墨灵祈唤',
+    subtitle: '目标驱动，召唤墨灵',
+    blocks: [
+      { type: 'text', content: '七关挑战，从易到难：' },
+      { type: 'list', items: [
+        '第一关·经脉初成 — 画出第一条闭合回路',
+        '第二关·三脉交汇 — 同时维持三条回路',
+        '第三关·朱墨经脉 — 用朱墨画出回路',
+        '第四关·★★★墨灵 — 唤醒三星墨灵',
+        '第五关·融合之道 — 让两只墨灵融合',
+        '第六关·墨凤祈唤 — 唤醒墨凤',
+        '第七关·墨龙降世 — 唤醒墨龙（金墨+嵌套回路）',
+      ]},
+      { type: 'text', content: '七关全通，你便有资格称自己为真正的墨师。' },
+    ],
+  },
+  {
+    title: '伍·禅墨',
+    subtitle: '无拘无束，纯粹体验',
+    blocks: [
+      { type: 'text', content: '没有目标，没有墨量限制，没有评分。墨灵永远不会消失。你只需要画，感受笔墨在宣纸上流淌的触感。' },
+      { type: 'text', content: '禅墨模式可以随时截图保存你的水墨画作。这不是修行，是留白——给自己一刻宁静。' },
+    ],
+  },
+  {
+    title: '陆·画卷档案',
+    blocks: [
+      { type: 'text', content: '你每一次落笔，每一只墨灵的诞生，每一次融合，都会被记录在你的修行长卷上。' },
+      { type: 'text', content: '长卷是一幅纵向卷轴，以印章、墨灵小图、色带标记你的每一次突破。它不只是一份存档——它是你的修行之卷，每一笔都被记录，每一次蜕变都有痕迹。' },
+      { type: 'text', content: '在首页点击"画卷档案"按钮，可以查看你所有的存档。每个存档都有自己的卷名——从最初的"初墨之卷"到最终的"万灵之卷"。', style: 'emphasis' },
+      { type: 'text', content: '你的画卷，就是你墨脉之路的证明。' },
+    ],
+  },
+];
+
+/** 秘籍面板文字样式配置 */
+const GUIDE_STYLE = {
+  sectionTitle: { font: 'bold 16px serif', color: 'rgba(26,26,26,0.85)', marginTop: 28, marginBottom: 8 },
+  subtitle: { font: 'italic 12px serif', color: 'rgba(196,149,58,0.6)', marginTop: 0, marginBottom: 12 },
+  heading: { font: 'bold 13px serif', color: 'rgba(26,26,26,0.75)', marginTop: 16, marginBottom: 6 },
+  text: { font: '12px serif', color: 'rgba(40,30,20,0.75)', lineHeight: 20, marginTop: 4, marginBottom: 4 },
+  emphasis: { font: '12px serif', color: 'rgba(196,149,58,0.8)', lineHeight: 20, marginTop: 4, marginBottom: 4 },
+  listItem: { font: '11px serif', color: 'rgba(60,50,40,0.7)', lineHeight: 18, marginTop: 2, marginBottom: 2, indent: 16 },
+  divider: { marginTop: 20, marginBottom: 8, color: 'rgba(196,149,58,0.15)' },
+};
+
 /** 开场序列时间线（秒） */
 const INTRO = {
   dropStart: 0.0,
@@ -124,12 +248,40 @@ export class MenuScene extends Scene {
     this._archiveBtnArea = null;
     this._showArchivePanel = false;
 
+    // ─── 存档续接按钮区域缓存 ───
+    this._continueBtnAreas = [];
+
     // ─── 跨局长卷（菜单底部展示） ───
     this._totalScroll = new InkScroll();
     const totalSegments = store.getTotalScrollSegments();
     if (totalSegments.length > 0) {
       this._totalScroll.setTotalData(totalSegments);
     }
+
+    // ─── 缩略图缓存 ───
+    this._thumbCache = new Map();
+
+    // ─── 序章入口（首次用户） ───
+    /** 是否显示序章提示面板 */
+    this._showProloguePrompt = false;
+
+    // ─── 执笔秘籍面板 ───
+    /** 是否显示执笔秘籍面板 */
+    this._showGuidePanel = false;
+    /** 秘籍面板滚动偏移量（px） */
+    this._guideScrollY = 0;
+    /** 秘籍面板内容总高度（计算后缓存） */
+    this._guideContentHeight = 0;
+    /** 秘籍按钮点击区域 */
+    this._guideBtnArea = null;
+    /** 收起按钮点击区域 */
+    this._guideCloseBtnArea = null;
+    /** 上一次触摸Y（用于计算滚动） */
+    this._guideLastTouchY = 0;
+    /** 触摸起始Y（用于区分点击和拖拽） */
+    this._guideTouchStartY = 0;
+    /** 是否正在拖动秘籍面板 */
+    this._guideDragging = false;
   }
 
   /**
@@ -182,20 +334,75 @@ export class MenuScene extends Scene {
       }
     }
 
+    // ─── 秘籍面板滚动处理（优先级最高） ───
+    if (this._showGuidePanel) {
+      if (this.input.justPressed) {
+        // 检测收起按钮
+        if (this._guideCloseBtnArea && this._hitTest(this.input.x, this.input.y, this._guideCloseBtnArea)) {
+          this._showGuidePanel = false;
+          return;
+        }
+        this._guideDragging = true;
+        this._guideLastTouchY = this.input.y;
+        this._guideTouchStartY = this.input.y;
+      }
+      if (this.input.isDown && this._guideDragging) {
+        const dy = this.input.y - this._guideLastTouchY;
+        this._guideScrollY += dy;
+        this._guideLastTouchY = this.input.y;
+        const maxScroll = Math.max(0, this._guideContentHeight - (this.height * 0.75));
+        this._guideScrollY = Math.min(0, Math.max(-maxScroll, this._guideScrollY));
+      }
+      if (this.input.justReleased) {
+        this._guideDragging = false;
+      }
+      // 秘籍面板打开时，消费所有输入，不穿透到下层
+      this._totalScroll.update(dt);
+      return;
+    }
+
     // ─── 点击事件（开场序列完成后） ───
     if (this._time >= INTRO.tapStart && this.input.justPressed && !this._transitioning && !this._converging) {
       // 先检查是否点击了画卷档案按钮
       if (this._archiveBtnArea && this._hitTest(this.input.x, this.input.y, this._archiveBtnArea)) {
         this._showArchivePanel = !this._showArchivePanel;
       } else if (this._showArchivePanel) {
-        // 点击面板外部关闭
-        this._showArchivePanel = false;
+        // 检测"展开画卷"续接按钮点击
+        let continueClicked = false;
+        for (const btn of this._continueBtnAreas) {
+          if (this._hitTest(this.input.x, this.input.y, btn)) {
+            // 加载存档→跳转PlayScene续接
+            this._continueFromSave(btn.saveId);
+            continueClicked = true;
+            break;
+          }
+        }
+        if (!continueClicked) {
+          // 点击面板外部关闭
+          this._showArchivePanel = false;
+        }
+      } else if (this._showProloguePrompt) {
+        // 序章提示面板：点击任意处进入序章
+        this._startPrologue();
       } else if (this._showModeSelect) {
-        // 检测模式卡片点击
-        this._handleCardClick(this.input.x, this.input.y);
+        // 先检测执笔秘籍按钮
+        if (this._guideBtnArea && this._hitTest(this.input.x, this.input.y, this._guideBtnArea)) {
+          this._showGuidePanel = true;
+          this._guideScrollY = 0;
+        } else {
+          // 检测模式卡片点击
+          this._handleCardClick(this.input.x, this.input.y);
+        }
       } else {
-        // 第一次点击：显示模式选择面板
-        this._showModeSelect = true;
+        // 第一次点击
+        const gamesPlayed = store.get('narrative.gamesPlayed') || 0;
+        if (gamesPlayed === 0) {
+          // 首次用户：显示序章提示
+          this._showProloguePrompt = true;
+        } else {
+          // 非首次用户：显示模式选择面板
+          this._showModeSelect = true;
+        }
       }
     }
 
@@ -274,10 +481,22 @@ export class MenuScene extends Scene {
   }
 
   /**
+   * 获取可用模式列表（含序章回放）
+   */
+  _getModes() {
+    const modes = [...config.modeConfig.modes];
+    const gamesPlayed = store.get('narrative.gamesPlayed') || 0;
+    if (gamesPlayed > 0) {
+      modes.push({ id: 'prologue', name: '墨脉序章', desc: '入墨脉，知来路', icon: '📖' });
+    }
+    return modes;
+  }
+
+  /**
    * 处理模式卡片点击
    */
   _handleCardClick(x, y) {
-    const modes = config.modeConfig.modes;
+    const modes = this._getModes();
     const startY = this._getModePanelStartY();
 
     for (let i = 0; i < modes.length; i++) {
@@ -303,7 +522,7 @@ export class MenuScene extends Scene {
    * 获取模式面板起始Y坐标
    */
   _getModePanelStartY() {
-    const modes = config.modeConfig.modes;
+    const modes = this._getModes();
     const totalH = modes.length * CARD_LAYOUT.height + (modes.length - 1) * CARD_LAYOUT.gap;
     return this.height * 0.42 - totalH / 2 + totalH / 2 + 30;
   }
@@ -318,6 +537,11 @@ export class MenuScene extends Scene {
     const mode = this._selectedMode || 'free';
 
     switch (mode) {
+      case 'prologue':
+        import('./PrologueScene.js').then(({ PrologueScene }) => {
+          this.game.sceneManager.change(PrologueScene);
+        });
+        break;
       case 'fixed':
         import('./FixedPlayScene.js').then(({ FixedPlayScene }) => {
           this.game.sceneManager.change(FixedPlayScene);
@@ -370,14 +594,27 @@ export class MenuScene extends Scene {
       this._renderRealm(ctx, width);
     }
 
+    // 5.5 叙事诗句（境界下方，更淡更小）
+    if (this._subtitleAlpha > 0.7) {
+      const verseAlpha = Math.min((this._subtitleAlpha - 0.7) / 0.3, 1) * 0.3;
+      ctx.save();
+      ctx.globalAlpha = verseAlpha;
+      ctx.fillStyle = 'rgba(26,26,26,0.5)';
+      ctx.font = '11px serif';
+      ctx.textAlign = 'center';
+      const verse = this._getRealmVerse();
+      ctx.fillText(verse, width / 2, this._dropTargetY + 76);
+      ctx.restore();
+    }
+
     // 6. 副标题
     if (this._subtitleAlpha > 0) {
       ctx.save();
-      ctx.globalAlpha = this._subtitleAlpha * 0.45;
-      ctx.fillStyle = 'rgba(26,26,26,0.6)';
-      ctx.font = '13px serif';
+      ctx.globalAlpha = this._subtitleAlpha * 0.6;
+      ctx.fillStyle = 'rgba(26,26,26,0.65)';
+      ctx.font = '15px serif';
       ctx.textAlign = 'center';
-      ctx.fillText('以笔唤灵，以墨化境', width / 2, this._dropTargetY + 36);
+      ctx.fillText('以笔唤灵，以墨化境', width / 2, this._dropTargetY + 38);
       ctx.restore();
     }
 
@@ -389,7 +626,7 @@ export class MenuScene extends Scene {
       ctx.fillStyle = 'rgba(26,26,26,0.6)';
       ctx.font = '16px serif';
       ctx.textAlign = 'center';
-      ctx.fillText('点此落笔', width / 2, height * 0.55);
+      ctx.fillText('点此落笔，开启墨路', width / 2, height * 0.55);
       ctx.restore();
     }
 
@@ -416,6 +653,16 @@ export class MenuScene extends Scene {
     // 12. 存档面板（点击按钮后弹出）
     if (this._showArchivePanel) {
       this._renderArchivePanel(ctx, width, height);
+    }
+
+    // 13. 序章提示面板（首次用户）
+    if (this._showProloguePrompt) {
+      this._renderProloguePrompt(ctx, width, height);
+    }
+
+    // 14. 执笔秘籍面板
+    if (this._showGuidePanel) {
+      this._renderGuidePanel(ctx, width, height);
     }
   }
 
@@ -522,6 +769,36 @@ export class MenuScene extends Scene {
   }
 
   /**
+   * 根据当前墨师境界返回对应的叙事诗句
+   */
+  _getRealmVerse() {
+    const verses = [
+      '执笔者，墨之始也',           // 初学墨童
+      '一笔一画，皆是修行',         // 墨徒入门
+      '墨灵初现，万物有灵',         // 灵墨师
+      '回路已成，灵犀相通',         // 墨师
+      '墨色渐深，道法自然',         // 大墨师
+      '融灵化境，笔走龙蛇',         // 墨宗
+      '万灵归一，墨化天下',         // 墨尊
+      '天墨之主，执笔化境',         // 天墨之主
+    ];
+    const realmIndex = this._getRealmIndex();
+    return verses[realmIndex] || verses[0];
+  }
+
+  /**
+   * 获取当前境界索引（0-7）
+   */
+  _getRealmIndex() {
+    const score = store.get('totalScore') || 0;
+    const thresholds = [0, 100, 500, 1500, 4000, 8000, 15000, 20000];
+    for (let i = thresholds.length - 1; i >= 0; i--) {
+      if (score >= thresholds[i]) return i;
+    }
+    return 0;
+  }
+
+  /**
    * 渲染墨师境界名称
    */
   _renderRealm(ctx, width) {
@@ -531,9 +808,9 @@ export class MenuScene extends Scene {
     ctx.save();
     ctx.globalAlpha = realmAlpha;
     ctx.fillStyle = 'rgba(196,149,58,0.7)';
-    ctx.font = '12px serif';
+    ctx.font = '14px serif';
     ctx.textAlign = 'center';
-    ctx.fillText(this._realmName, width / 2, this._dropTargetY + 54);
+    ctx.fillText(this._realmName, width / 2, this._dropTargetY + 58);
     ctx.restore();
   }
 
@@ -544,7 +821,7 @@ export class MenuScene extends Scene {
     ctx.save();
     ctx.globalAlpha = this._panelAlpha;
 
-    const modes = config.modeConfig.modes;
+    const modes = this._getModes();
     const startY = this._getModePanelStartY();
 
     // ─── 面板标题 ───
@@ -624,6 +901,33 @@ export class MenuScene extends Scene {
       ctx.restore();
     }
 
+    // ─── 执笔秘籍按钮（面板左下角） ───
+    const lastCardY = startY + modes.length * (CARD_LAYOUT.height + CARD_LAYOUT.gap);
+    const guideBtnX = CARD_LAYOUT.paddingX;
+    const guideBtnY = lastCardY + 8;
+    const guideBtnW = 90;
+    const guideBtnH = 30;
+    const guideBtnR = 8;
+
+    this._guideBtnArea = { x: guideBtnX, y: guideBtnY, w: guideBtnW, h: guideBtnH };
+
+    ctx.fillStyle = 'rgba(196,149,58,0.12)';
+    ctx.beginPath();
+    this._roundedRect(ctx, guideBtnX, guideBtnY, guideBtnW, guideBtnH, guideBtnR);
+    ctx.fill();
+
+    ctx.strokeStyle = 'rgba(196,149,58,0.25)';
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    this._roundedRect(ctx, guideBtnX, guideBtnY, guideBtnW, guideBtnH, guideBtnR);
+    ctx.stroke();
+
+    ctx.fillStyle = 'rgba(196,149,58,0.65)';
+    ctx.font = '12px serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('执笔秘籍', guideBtnX + guideBtnW / 2, guideBtnY + guideBtnH / 2);
+
     ctx.restore();
   }
 
@@ -671,8 +975,8 @@ export class MenuScene extends Scene {
    * 渲染画卷档案按钮（最小化按钮，右下角）
    */
   _renderArchiveButton(ctx, width, height) {
-    const btnW = 72;
-    const btnH = 26;
+    const btnW = 100;
+    const btnH = 36;
     const btnX = width - btnW - 12;
     const btnY = height - btnH - 16;
     const btnR = 13;
@@ -680,7 +984,7 @@ export class MenuScene extends Scene {
     this._archiveBtnArea = { x: btnX, y: btnY, w: btnW, h: btnH };
 
     ctx.save();
-    ctx.globalAlpha = 0.5 + Math.sin(this._time * 1.5) * 0.1;
+    ctx.globalAlpha = 0.75 + Math.sin(this._time * 1.5) * 0.1;
 
     ctx.fillStyle = 'rgba(26,26,26,0.15)';
     ctx.beginPath();
@@ -695,7 +999,7 @@ export class MenuScene extends Scene {
     ctx.fill();
 
     ctx.fillStyle = 'rgba(26,26,26,0.5)';
-    ctx.font = '11px serif';
+    ctx.font = '14px serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('画卷档案', btnX + btnW / 2, btnY + btnH / 2);
@@ -704,10 +1008,11 @@ export class MenuScene extends Scene {
   }
 
   /**
-   * 渲染墨脉旅程提示（简洁文字，替代粗糙进度条）
+   * 渲染墨脉旅程提示 + 跨局长卷（底部横向紧凑展示）
    */
   _renderJourneyHint(ctx, width, height) {
     const totalGames = store.get('narrative.gamesPlayed') || 0;
+    const spiritTotal = store.get('spiritTotal') || 0;
     if (totalGames <= 0) return;
 
     const alpha = Math.min((this._subtitleAlpha - 0.5) * 2, 1) * 0.4;
@@ -725,11 +1030,26 @@ export class MenuScene extends Scene {
     ctx.lineTo(width / 2 + lineW, height * 0.67);
     ctx.stroke();
 
-    // 文字
+    // 叙事化旅程文字
+    let journeyText;
+    if (totalGames === 1) {
+      journeyText = '墨脉初启 · 第一笔已落';
+    } else {
+      journeyText = `墨脉之旅 · 已历${totalGames}局 · 墨灵${spiritTotal}只`;
+    }
     ctx.fillStyle = 'rgba(26,26,26,0.3)';
     ctx.font = '10px serif';
     ctx.textAlign = 'center';
-    ctx.fillText(`墨脉旅程 · 已历 ${totalGames} 局`, width / 2, height * 0.70);
+    ctx.fillText(journeyText, width / 2, height * 0.70);
+
+    // 跨局长卷（横向紧凑模式）
+    if (this._totalScroll && this._totalScroll._segments && this._totalScroll._segments.length > 0) {
+      const scrollW = width * 0.80;
+      const scrollX = (width - scrollW) / 2;
+      const scrollY = height * 0.73;
+      const scrollH = 40;
+      this._totalScroll.renderHorizontal(ctx, scrollX, scrollY, scrollW, scrollH, alpha);
+    }
 
     ctx.restore();
   }
@@ -738,6 +1058,9 @@ export class MenuScene extends Scene {
    * 渲染存档面板（简单卡片列表）
    */
   _renderArchivePanel(ctx, width, height) {
+    // 重置续接按钮区域缓存
+    this._continueBtnAreas = [];
+
     ctx.save();
 
     // 半透明遮罩
@@ -792,6 +1115,32 @@ export class MenuScene extends Scene {
         ctx.closePath();
         ctx.fill();
 
+        // 缩略图（卡片右侧，如果存在）
+        if (save.thumbnail) {
+          const thumbW = 40;
+          const thumbH = 54;
+          const thumbX = cardX + cardW - thumbW - 8;
+          const thumbY = cy + (cardH - thumbH) / 2;
+          try {
+            const thumbImg = this._getThumbnailImage(save.thumbnail);
+            if (thumbImg) {
+              ctx.save();
+              ctx.globalAlpha = 0.7;
+              ctx.beginPath();
+              ctx.moveTo(thumbX + 3, thumbY);
+              ctx.lineTo(thumbX + thumbW - 3, thumbY);
+              ctx.arcTo(thumbX + thumbW, thumbY, thumbX + thumbW, thumbY + 3, 3);
+              ctx.arcTo(thumbX + thumbW, thumbY + thumbH, thumbX + thumbW - 3, thumbY + thumbH, 3);
+              ctx.lineTo(thumbX + 3, thumbY + thumbH);
+              ctx.arcTo(thumbX, thumbY + thumbH, thumbX, thumbY + thumbH - 3, 3);
+              ctx.arcTo(thumbX, thumbY, thumbX + 3, thumbY, 3);
+              ctx.clip();
+              ctx.drawImage(thumbImg, thumbX, thumbY, thumbW, thumbH);
+              ctx.restore();
+            }
+          } catch (e) { /* 缩略图渲染失败不影响其他 */ }
+        }
+
         // 存档名称
         ctx.fillStyle = 'rgba(26,26,26,0.8)';
         ctx.font = 'bold 14px serif';
@@ -811,14 +1160,16 @@ export class MenuScene extends Scene {
           ctx.fillStyle = 'rgba(255,215,0,0.7)';
           ctx.font = '10px serif';
           ctx.textAlign = 'right';
-          ctx.fillText(`S×${summary.sGradeCount}`, cardX + cardW - 14, cy + 20);
+          const rightOffset = save.thumbnail ? 56 : 14;
+          ctx.fillText(`S×${summary.sGradeCount}`, cardX + cardW - rightOffset, cy + 20);
         }
 
         // 图鉴进度
         ctx.fillStyle = 'rgba(26,26,26,0.4)';
         ctx.font = '10px serif';
         ctx.textAlign = 'right';
-        ctx.fillText(`${summary.discoveredCount}/15`, cardX + cardW - 14, cy + 40);
+        const rightOffset2 = save.thumbnail ? 56 : 14;
+        ctx.fillText(`${summary.discoveredCount}/15`, cardX + cardW - rightOffset2, cy + 40);
 
         // 墨灵进度条
         const barW = cardW - 28;
@@ -829,10 +1180,284 @@ export class MenuScene extends Scene {
         ctx.fillRect(barX, barY, barW, barH);
         ctx.fillStyle = 'rgba(196,149,58,0.5)';
         ctx.fillRect(barX, barY, barW * (summary.discoveredCount / 15), barH);
+
+        // "展开画卷"续接按钮（卡片底部右下角）
+        const contBtnW = 56;
+        const contBtnH = 18;
+        const contBtnX = cardX + cardW - contBtnW - 8;
+        const contBtnY = cy + cardH - contBtnH - 4;
+        const contBtnR = 4;
+
+        ctx.save();
+        ctx.globalAlpha = 0.6;
+        ctx.fillStyle = 'rgba(196,149,58,0.15)';
+        ctx.beginPath();
+        ctx.moveTo(contBtnX + contBtnR, contBtnY);
+        ctx.lineTo(contBtnX + contBtnW - contBtnR, contBtnY);
+        ctx.arcTo(contBtnX + contBtnW, contBtnY, contBtnX + contBtnW, contBtnY + contBtnR, contBtnR);
+        ctx.arcTo(contBtnX + contBtnW, contBtnY + contBtnH, contBtnX + contBtnW - contBtnR, contBtnY + contBtnH, contBtnR);
+        ctx.lineTo(contBtnX + contBtnR, contBtnY + contBtnH);
+        ctx.arcTo(contBtnX, contBtnY + contBtnH, contBtnX, contBtnY + contBtnH - contBtnR, contBtnR);
+        ctx.arcTo(contBtnX, contBtnY, contBtnX + contBtnR, contBtnY, contBtnR);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.globalAlpha = 0.7;
+        ctx.fillStyle = 'rgba(196,149,58,0.8)';
+        ctx.font = '9px serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('展开画卷', contBtnX + contBtnW / 2, contBtnY + contBtnH / 2);
+        ctx.restore();
+
+        // 缓存按钮区域用于点击检测
+        this._continueBtnAreas.push({
+          x: contBtnX, y: contBtnY, w: contBtnW, h: contBtnH,
+          saveId: save.id,
+        });
       }
     }
 
     ctx.restore();
+  }
+
+  /**
+   * 渲染执笔秘籍面板（全屏可滚动）
+   */
+  _renderGuidePanel(ctx, width, height) {
+    ctx.save();
+
+    // ─── 半透明遮罩 ───
+    ctx.fillStyle = 'rgba(245,240,232,0.92)';
+    ctx.fillRect(0, 0, width, height);
+
+    // ─── 美化：古籍背景 ───
+    drawBgImage(ctx, this._bgArchive, 0, 0, width, height, 0.3);
+
+    // ─── 顶部标题栏 ───
+    const headerH = 50;
+    ctx.fillStyle = 'rgba(26,26,26,0.04)';
+    ctx.fillRect(0, 0, width, headerH);
+
+    ctx.fillStyle = 'rgba(26,26,26,0.8)';
+    ctx.font = 'bold 18px serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('执笔秘籍', width / 2, 32);
+
+    // ─── 收起按钮（右上角） ───
+    const closeBtnX = width - 44;
+    const closeBtnY = 13;
+    const closeBtnW = 28;
+    const closeBtnH = 28;
+    ctx.fillStyle = 'rgba(26,26,26,0.15)';
+    ctx.beginPath();
+    this._roundedRect(ctx, closeBtnX, closeBtnY, closeBtnW, closeBtnH, 14);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(26,26,26,0.5)';
+    ctx.font = '16px serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('×', closeBtnX + closeBtnW / 2, closeBtnY + closeBtnH / 2);
+    this._guideCloseBtnArea = { x: closeBtnX, y: closeBtnY, w: closeBtnW, h: closeBtnH };
+
+    // ─── 内容区域（裁剪+滚动） ───
+    const contentX = 24;
+    const contentW = width - 48;
+    const contentY = headerH;
+    const contentH = height - headerH - 20;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(contentX - 4, contentY, contentW + 8, contentH);
+    ctx.clip();
+
+    this._renderGuideContent(ctx, contentX, contentY, contentW, contentH);
+
+    ctx.restore();
+
+    // ─── 顶部渐隐 ───
+    const fadeTopH = 16;
+    const fadeTopGrad = ctx.createLinearGradient(0, contentY, 0, contentY + fadeTopH);
+    fadeTopGrad.addColorStop(0, 'rgba(245,240,232,0.9)');
+    fadeTopGrad.addColorStop(1, 'rgba(245,240,232,0)');
+    ctx.fillStyle = fadeTopGrad;
+    ctx.fillRect(contentX - 4, contentY, contentW + 8, fadeTopH);
+
+    // ─── 底部渐隐 ───
+    const fadeH = 30;
+    const fadeGrad = ctx.createLinearGradient(0, contentY + contentH - fadeH, 0, contentY + contentH);
+    fadeGrad.addColorStop(0, 'rgba(245,240,232,0)');
+    fadeGrad.addColorStop(1, 'rgba(245,240,232,0.9)');
+    ctx.fillStyle = fadeGrad;
+    ctx.fillRect(contentX - 4, contentY + contentH - fadeH, contentW + 8, fadeH);
+
+    ctx.restore();
+  }
+
+  /**
+   * 渲染秘籍内容（可滚动文字）
+   */
+  _renderGuideContent(ctx, contentX, contentY, contentW, contentH) {
+    const textMaxW = contentW;
+    let curY = contentY + this._guideScrollY;
+
+    for (let si = 0; si < GUIDE_SECTIONS.length; si++) {
+      const section = GUIDE_SECTIONS[si];
+
+      // ─── 节之间分隔线（第一节除外） ───
+      if (si > 0) {
+        curY += GUIDE_STYLE.divider.marginTop;
+        const divW = contentW * 0.6;
+        const divX = contentX + (contentW - divW) / 2;
+        ctx.strokeStyle = GUIDE_STYLE.divider.color;
+        ctx.lineWidth = 0.5;
+        ctx.beginPath();
+        ctx.moveTo(divX, curY);
+        ctx.lineTo(divX + divW, curY);
+        ctx.stroke();
+        curY += GUIDE_STYLE.divider.marginBottom;
+      }
+
+      // ─── 节标题 ───
+      curY += GUIDE_STYLE.sectionTitle.marginTop;
+      ctx.fillStyle = GUIDE_STYLE.sectionTitle.color;
+      ctx.font = GUIDE_STYLE.sectionTitle.font;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      // 标题上方金色细线装饰
+      const titleLineW = ctx.measureText(section.title).width;
+      ctx.strokeStyle = 'rgba(196,149,58,0.3)';
+      ctx.lineWidth = 0.8;
+      ctx.beginPath();
+      ctx.moveTo(contentX, curY);
+      ctx.lineTo(contentX + titleLineW, curY);
+      ctx.stroke();
+      curY += 4;
+      ctx.fillText(section.title, contentX, curY);
+      curY += 20 + GUIDE_STYLE.sectionTitle.marginBottom;
+
+      // ─── 副标题 ───
+      if (section.subtitle) {
+        curY += GUIDE_STYLE.subtitle.marginTop;
+        ctx.fillStyle = GUIDE_STYLE.subtitle.color;
+        ctx.font = GUIDE_STYLE.subtitle.font;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'top';
+        ctx.fillText(section.subtitle, contentX, curY);
+        curY += 18 + GUIDE_STYLE.subtitle.marginBottom;
+      }
+
+      // ─── 遍历 blocks ───
+      for (const block of section.blocks) {
+        if (block.type === 'heading') {
+          curY += GUIDE_STYLE.heading.marginTop;
+          ctx.fillStyle = GUIDE_STYLE.heading.color;
+          ctx.font = GUIDE_STYLE.heading.font;
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'top';
+          const hLines = this._wrapText(ctx, block.content, textMaxW);
+          for (const line of hLines) {
+            ctx.fillText(line, contentX, curY);
+            curY += 18;
+          }
+          curY += GUIDE_STYLE.heading.marginBottom;
+        } else if (block.type === 'text' || block.type === 'emphasis') {
+          const style = block.style === 'emphasis' ? GUIDE_STYLE.emphasis : GUIDE_STYLE.text;
+          curY += style.marginTop;
+          ctx.fillStyle = style.color;
+          ctx.font = style.font;
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'top';
+          const lines = this._wrapText(ctx, block.content, textMaxW);
+          for (const line of lines) {
+            ctx.fillText(line, contentX, curY);
+            curY += style.lineHeight;
+          }
+          curY += style.marginBottom;
+        } else if (block.type === 'list') {
+          for (const item of block.items) {
+            curY += GUIDE_STYLE.listItem.marginTop;
+            ctx.fillStyle = GUIDE_STYLE.listItem.color;
+            ctx.font = GUIDE_STYLE.listItem.font;
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'top';
+
+            // 小圆点
+            const dotX = contentX + 6;
+            const dotY = curY + 7;
+            ctx.save();
+            ctx.fillStyle = 'rgba(196,149,58,0.5)';
+            ctx.beginPath();
+            ctx.arc(dotX, dotY, 2, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+
+            // 文字（缩进后）
+            const itemLines = this._wrapText(ctx, item, textMaxW - GUIDE_STYLE.listItem.indent);
+            for (let li = 0; li < itemLines.length; li++) {
+              ctx.fillStyle = GUIDE_STYLE.listItem.color;
+              ctx.font = GUIDE_STYLE.listItem.font;
+              ctx.fillText(itemLines[li], contentX + GUIDE_STYLE.listItem.indent, curY);
+              curY += GUIDE_STYLE.listItem.lineHeight;
+            }
+            curY += GUIDE_STYLE.listItem.marginBottom;
+          }
+        }
+      }
+    }
+
+    // 缓存内容总高度
+    this._guideContentHeight = curY - contentY - this._guideScrollY;
+  }
+
+  /**
+   * 手动换行辅助——按字符拆分中文文本
+   */
+  _wrapText(ctx, text, maxWidth) {
+    const chars = text.split('');
+    const lines = [];
+    let currentLine = '';
+    for (const char of chars) {
+      const testLine = currentLine + char;
+      if (ctx.measureText(testLine).width > maxWidth && currentLine.length > 0) {
+        lines.push(currentLine);
+        currentLine = char;
+      } else {
+        currentLine = testLine;
+      }
+    }
+    if (currentLine) lines.push(currentLine);
+    return lines;
+  }
+
+  /**
+   * 从存档续接——恢复叙事状态，进入PlayScene
+   */
+  _continueFromSave(saveId) {
+    if (this._transitioning) return;
+    this._transitioning = true;
+
+    // 加载存档（恢复叙事+长卷数据）
+    SaveManager.loadSave(saveId);
+
+    // 跳转PlayScene（续接=恢复叙事状态，不是恢复画布画面）
+    import('./PlayScene.js').then(({ PlayScene }) => {
+      this.game.sceneManager.change(PlayScene);
+    });
+  }
+
+  /**
+   * 获取缩略图Image对象（带缓存）
+   */
+  _getThumbnailImage(dataUrl) {
+    if (this._thumbCache.has(dataUrl)) {
+      return this._thumbCache.get(dataUrl);
+    }
+    const img = new Image();
+    img.src = dataUrl;
+    this._thumbCache.set(dataUrl, img);
+    return img;
   }
 
   /**
@@ -841,6 +1466,67 @@ export class MenuScene extends Scene {
   _hitTest(x, y, area) {
     return x >= area.x && x <= area.x + area.w &&
            y >= area.y && y <= area.y + area.h;
+  }
+
+  /**
+   * 渲染序章提示面板（首次用户点击后）
+   */
+  _renderProloguePrompt(ctx, width, height) {
+    ctx.save();
+
+    // 半透明遮罩
+    ctx.fillStyle = 'rgba(245,240,232,0.88)';
+    ctx.fillRect(0, 0, width, height);
+
+    const cx = width / 2;
+    const cy = height * 0.40;
+
+    // 装饰线
+    ctx.strokeStyle = 'rgba(196,149,58,0.2)';
+    ctx.lineWidth = 0.5;
+    ctx.beginPath();
+    ctx.moveTo(cx - 60, cy - 50);
+    ctx.lineTo(cx + 60, cy - 50);
+    ctx.stroke();
+
+    // 标题
+    ctx.fillStyle = 'rgba(26,26,26,0.85)';
+    ctx.font = 'bold 24px serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('墨脉创世传说', cx, cy - 30);
+
+    // 副标题
+    ctx.fillStyle = 'rgba(26,26,26,0.45)';
+    ctx.font = '13px serif';
+    ctx.fillText('一段关于墨与灵的起源故事', cx, cy + 8);
+
+    // 装饰线
+    ctx.beginPath();
+    ctx.moveTo(cx - 60, cy + 32);
+    ctx.lineTo(cx + 60, cy + 32);
+    ctx.stroke();
+
+    // 点击提示（带呼吸闪烁）
+    const blink = 0.5 + Math.sin(this._time * 2.5) * 0.2;
+    ctx.globalAlpha = blink;
+    ctx.fillStyle = 'rgba(26,26,26,0.6)';
+    ctx.font = '16px serif';
+    ctx.fillText('点击开始', cx, cy + 75);
+
+    ctx.restore();
+  }
+
+  /**
+   * 启动序章场景
+   */
+  _startPrologue() {
+    if (this._transitioning) return;
+    this._transitioning = true;
+
+    import('./PrologueScene.js').then(({ PrologueScene }) => {
+      this.game.sceneManager.change(PrologueScene);
+    });
   }
 
   /**

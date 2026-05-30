@@ -113,4 +113,25 @@ export class SaveManager {
     const mins = d.getMinutes().toString().padStart(2, '0');
     return `${month}/${day} ${hours}:${mins}`;
   }
+
+  /**
+   * 捕获Canvas缩略图（150×200 JPEG，约6KB）
+   * @param {HTMLCanvasElement} canvas - 游戏主Canvas
+   * @returns {string|null} base64 JPEG dataURL，或null（失败时）
+   */
+  static captureCanvasThumbnail(canvas) {
+    if (!canvas) return null;
+    try {
+      const thumbW = 150;
+      const thumbH = 200;
+      const thumbCanvas = document.createElement('canvas');
+      thumbCanvas.width = thumbW;
+      thumbCanvas.height = thumbH;
+      const tctx = thumbCanvas.getContext('2d');
+      tctx.drawImage(canvas, 0, 0, thumbW, thumbH);
+      return thumbCanvas.toDataURL('image/jpeg', 0.6);
+    } catch (e) {
+      return null;
+    }
+  }
 }

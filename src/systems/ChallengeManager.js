@@ -58,6 +58,30 @@ const CHALLENGES = [
     params: {},
     story: '两灵相融，化为新灵。你领悟了墨灵之间更深层的联系。',
   },
+  {
+    id: 'summon_mofeng',
+    title: '凤鸣九天',
+    desc: '召唤一只墨凤',
+    condition: 'summon',
+    params: { spiritType: SPIRIT_TYPES.MOFENG },
+    story: '金光冲天，墨凤从墨脉深处振翅而出，它的羽翼划过天际，留下点点金墨。',
+  },
+  {
+    id: 'summon_molong',
+    title: '龙脉初现',
+    desc: '召唤一只墨龙',
+    condition: 'summon',
+    params: { spiritType: SPIRIT_TYPES.MOLONG },
+    story: '大地颤动，墨龙从深邃的墨脉中缓缓升起，它的眼中映照着千年的墨韵。',
+  },
+  {
+    id: 'nested_loops',
+    title: '环中套环',
+    desc: '画出一个嵌套回路（回路内套回路）',
+    condition: 'nestedLoop',
+    params: {},
+    story: '环中有环，墨脉在此交汇。你触碰到了空间折叠的奥秘。',
+  },
 ];
 
 export class ChallengeManager {
@@ -73,6 +97,7 @@ export class ChallengeManager {
       spawnedTypes: [],
       spawnedRarities: [],
       inkLoopTypes: new Set(),
+      hasNestedLoop: false,
     };
     /** 是否正在显示故事卡片 */
     this._showingStory = false;
@@ -176,6 +201,14 @@ export class ChallengeManager {
   }
 
   /**
+   * 记录嵌套回路事件
+   */
+  onNestedLoop() {
+    this._progress.hasNestedLoop = true;
+    this._checkCondition();
+  }
+
+  /**
    * 检查当前挑战是否完成
    */
   _checkCondition() {
@@ -200,6 +233,12 @@ export class ChallengeManager {
         break;
       case 'fusion':
         met = this._progress.fusionCount >= 1;
+        break;
+      case 'summon':
+        met = this._progress.spawnedTypes.includes(challenge.params.spiritType);
+        break;
+      case 'nestedLoop':
+        met = this._progress.hasNestedLoop;
         break;
     }
 
@@ -420,6 +459,7 @@ export class ChallengeManager {
       spawnedTypes: [],
       spawnedRarities: [],
       inkLoopTypes: new Set(),
+      hasNestedLoop: false,
     };
     this._currentIndex = 0;
     this._showingStory = false;

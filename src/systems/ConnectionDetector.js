@@ -60,8 +60,20 @@ export class ConnectionDetector {
     }
 
     for (const [, strokeNodes] of byStroke) {
+      // 同一笔画的相邻节点自动连接
       for (let i = 0; i < strokeNodes.length - 1; i++) {
         this._addEdge(strokeNodes[i], strokeNodes[i + 1]);
+      }
+      // 同一笔画的首尾节点：如果距离足够近，也自动连边
+      // 这让单笔画闭合路径（圆、多边形）能形成回路
+      if (strokeNodes.length >= 3) {
+        const first = strokeNodes[0];
+        const last = strokeNodes[strokeNodes.length - 1];
+        const dx = first.x - last.x;
+        const dy = first.y - last.y;
+        if (dx * dx + dy * dy < CONNECT_DIST_SQ) {
+          this._addEdge(first, last);
+        }
       }
     }
 

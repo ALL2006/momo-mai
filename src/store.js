@@ -11,7 +11,7 @@
  */
 
 import { eventBus } from './eventBus.js';
-import { EVENTS } from './constants.js';
+import { EVENTS, SPIRIT_CONFIG, NARRATIVE_PROMPTS } from './constants.js';
 import { config } from './config.js';
 import { loadJSON, saveJSON } from './utils/storage.js';
 
@@ -90,6 +90,8 @@ const defaultState = {
 class Store {
   constructor() {
     this._state = { ...defaultState };
+    /** 待写入存档的缩略图（base64 JPEG dataURL） */
+    this._pendingThumbnail = null;
     this._load();
   }
 
@@ -174,6 +176,15 @@ class Store {
     const oldRealm = this.getInkRealm();
 
     nar.totalScore += score;
+
+    // 在本局长卷开头追加卷名标题（必须在 gamesPlayed++ 之前，用 +1 得到正确局号）
+    this._state.scrollData.currentRun.unshift({
+      type: 'chapterTitle',
+      text: `第${nar.gamesPlayed + 1}局·${this._autoNameSave()}`,
+      gameIndex: nar.gamesPlayed + 1,
+      timestamp: Date.now(),
+    });
+
     nar.gamesPlayed++;
     nar.totalSpiritCount += spiritCount;
 
@@ -349,10 +360,26 @@ class Store {
     if (!this._state.scrollData.currentRun) {
       this._state.scrollData.currentRun = [];
     }
-    this._state.scrollData.currentRun.push({
-      ...segment,
-      timestamp: Date.now(),
-    });
+
+    // 自动补充字段
+    const enhanced = { ...segment, timestamp: Date.now() };
+
+    // 如果是 spirit 类型，补充墨灵名称和稀有度标签
+    if (segment.type === 'spirit' && segment.spiritType) {
+      const conf = SPIRIT_CONFIG[segment.spiritType];
+      if (conf) {
+        enhanced.spiritName = conf.name;
+        enhanced.rarityLabel = '★'.repeat(conf.rarity);
+      }
+    }
+
+    // 如果是 inkUnlock 类型，补充解锁文案
+    if (segment.type === 'inkUnlock' && segment.inkType) {
+      const key = segment.inkType + 'Unlock';
+      enhanced.narrativeText = NARRATIVE_PROMPTS[key] || '';
+    }
+
+    this._state.scrollData.currentRun.push(enhanced);
     this._save();
   }
 
@@ -522,6 +549,13 @@ class Store {
     };
     save.lastPlayed = Date.now();
     save.name = this._autoNameSave();
+
+    // 写入缩略图（如果有待写入的）
+    if (this._pendingThumbnail) {
+      save.thumbnail = this._pendingThumbnail;
+      this._pendingThumbnail = null;
+    }
+
     this._save();
   }
 

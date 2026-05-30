@@ -40,7 +40,8 @@ const TIMELINE = {
   achievements: 4.2, // 成就徽章
   realmUp: 4.3,      // 境界提升提示（如有）
   autoSave: 4.4,     // 自动保存提示
-  button: 4.6,       // 按钮出现
+  saveConfirm: 4.5,  // 存档确认步骤
+  button: 4.8,       // 按钮出现
 };
 
 /** 结算场景文案（根据评级变化） */
@@ -110,6 +111,10 @@ export class EndScene extends Scene {
 
     /** 按钮碰撞区域（render时计算） */
     this._btnArea = null;
+
+    /** 存档确认卡片状态 */
+    this._saveConfirmed = false;
+    this._saveName = '';
 
     /** 评级动画：墨滴Y位置（从上方落下） */
     this._ratingDropY = -30;
@@ -191,12 +196,24 @@ export class EndScene extends Scene {
 
     // 按钮点击检测（按钮出现后才允许交互）
     if (this._time >= TIMELINE.button && this.input.justPressed && !this._transitioning && this._alpha >= 0.8) {
-      if (this._btnArea && this._hitTest(this.input.x, this.input.y, this._btnArea)) {
-        this._transitioning = true;
-        store.resetRun();
-        import('./MenuScene.js').then(({ MenuScene }) => {
-          this.game.sceneManager.change(MenuScene);
-        });
+      // 兼容：优先检查新数组，fallback到旧的单一按钮
+      const areas = this._btnAreas || (this._btnArea ? [this._btnArea] : []);
+      for (const area of areas) {
+        if (this._hitTest(this.input.x, this.input.y, area)) {
+          this._transitioning = true;
+
+          // 确保保存
+          if (!this._autoSaved) {
+            this._doAutoSave();
+          }
+
+          store.resetRun();
+          // 保持现有的动态 import 模式——不要改成静态 import！
+          import('./MenuScene.js').then(({ MenuScene }) => {
+            this.game.sceneManager.change(MenuScene);
+          });
+          break;
+        }
       }
     }
   }
@@ -207,8 +224,31 @@ export class EndScene extends Scene {
   _doAutoSave() {
     const activeId = store.get('activeSaveId');
     if (activeId) {
+      // 保留缩略图逻辑
+      const canvas = this.game ? this.game.canvas : null;
+      const thumbnail = SaveManager.captureCanvasThumbnail(canvas);
+      if (thumbnail) {
+        store._pendingThumbnail = thumbnail;
+      }
       SaveManager.saveToActiveSlot();
+      this._saveConfirmed = true;
+      this._saveName = this._getActiveSaveName();
+    } else {
+      // 没有活动存档，自动创建一个
+      const newSave = store.createSave();
+      if (newSave) {
+        this._saveConfirmed = true;
+        this._saveName = newSave.name;
+      }
     }
+  }
+
+  /** 获取活动存档名称 */
+  _getActiveSaveName() {
+    const saves = store.getSaves() || [];
+    const activeId = store.get('activeSaveId');
+    const save = saves.find(s => s.id === activeId);
+    return save ? save.name : '';
   }
 
   /**
@@ -311,9 +351,9 @@ export class EndScene extends Scene {
       this._renderRealmUp(ctx, width, height, cfg);
     }
 
-    // ─── 11. 自动保存提示 ───
-    if (t >= TIMELINE.autoSave && this._autoSaved) {
-      this._renderAutoSaveHint(ctx, width, height, cfg);
+    // ─── 11. 存档确认卡片（替代旧的自动保存提示） ───
+    if (t >= TIMELINE.saveConfirm && this._saveConfirmed) {
+      this._renderSaveConfirm(ctx, width, height, cfg);
     }
 
     // ─── 12. 「再画一幅」按钮 ───
@@ -406,23 +446,13 @@ export class EndScene extends Scene {
     ctx.font = '18px serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(titleText, width / 2, height * 0.10);
-
-    // 分数
-    if (this._score > 0) {
-      ctx.fillStyle = '#FFD700';
-      ctx.font = 'bold 22px serif';
-      ctx.shadowColor = 'rgba(255,215,0,0.3)';
-      ctx.shadowBlur = 6;
-      ctx.fillText(`${this._score} 分`, width / 2, height * 0.16);
-      ctx.shadowBlur = 0;
-    }
+    ctx.fillText(titleText, width / 2, height * 0.13);
 
     ctx.restore();
   }
 
   /**
-   * 渲染墨脉长卷——从右向左展开的视觉画卷
+   * 渲染墨脉长卷——纵向卷轴展开
    */
   _renderInkScroll(ctx, width, height, cfg) {
     const revealAlpha = Math.min((this._time - TIMELINE.scrollReveal) / 0.6, 1);
@@ -430,33 +460,40 @@ export class EndScene extends Scene {
     ctx.save();
     ctx.globalAlpha = this._alpha * revealAlpha;
 
-    // 长卷标签
+    // 长卷标签（字号从10px提到13px）
     ctx.fillStyle = cfg.statsColor;
-    ctx.font = '10px serif';
+    ctx.font = '13px serif';
     ctx.textAlign = 'center';
-    ctx.fillText('— 墨脉长卷 —', width / 2, height * 0.20);
+    ctx.fillText('— 墨脉长卷 —', width / 2, height * 0.16);
 
-    // 渲染长卷
+    // 渲染长卷（纵向卷轴，新增 maxHeight 参数）
     const scrollW = width * 0.82;
     const scrollX = (width - scrollW) / 2;
-    const scrollY = height * 0.22;
-    this._inkScroll.render(ctx, scrollX, scrollY, scrollW, this._alpha * revealAlpha);
+    const scrollY = height * 0.18;
+    const scrollMaxH = height * 0.35;
+    this._inkScroll.render(ctx, scrollX, scrollY, scrollW, scrollMaxH, this._alpha * revealAlpha);
 
     // 评级标注（长卷下方）
+    const revealedH = this._inkScroll.getRevealedHeight();
     ctx.fillStyle = 'rgba(196,149,58,0.6)';
     ctx.font = '11px serif';
     ctx.textAlign = 'right';
-    ctx.fillText(`${this._rating.grade}级`, scrollX + scrollW, scrollY + 48);
+    ctx.fillText(`${this._rating.grade}级`, scrollX + scrollW, scrollY + revealedH + 8);
 
     ctx.restore();
   }
 
   /**
-   * 渲染墨灵合影——排成一排的墨灵展示
+   * 渲染墨灵合影——排成一排的墨灵展示（位置根据长卷高度动态调整）
    */
   _renderSpiritLineup(ctx, width, height, cfg) {
     const revealAlpha = Math.min((this._time - TIMELINE.paintingSlide) / 0.5, 1);
-    const lineY = height * 0.32;
+
+    // 动态计算长卷下方的位置
+    const scrollY = height * 0.18;
+    const scrollMaxH = height * 0.35;
+    const revealedH = this._inkScroll.getRevealedHeight();
+    const lineY = Math.min(scrollY + Math.max(revealedH, 60) + 28, height * 0.55);
     const spiritR = 10;
     const spacing = 22;
     const totalW = SPIRIT_ORDER.length * spacing;
@@ -747,6 +784,32 @@ export class EndScene extends Scene {
   }
 
   /**
+   * 渲染存档确认卡片——让用户知道进度已保存
+   */
+  _renderSaveConfirm(ctx, width, height, cfg) {
+    const t = this._time;
+    const revealAlpha = Math.min((t - TIMELINE.saveConfirm) / 0.4, 1);
+
+    // 2.5秒后淡出
+    const holdEnd = TIMELINE.saveConfirm + 2.5;
+    const fadeOutAlpha = t > holdEnd ? Math.max(0, 1 - (t - holdEnd) / 0.5) : 1;
+    const alpha = this._alpha * revealAlpha * fadeOutAlpha;
+    if (alpha <= 0) return;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+
+    const text = this._saveName ? `已保存为「${this._saveName}」` : '已保存';
+    ctx.fillStyle = 'rgba(196,149,58,0.8)';  // 金色，0.8透明度——能看见！
+    ctx.font = '14px serif';                  // 14px，不是10px！
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, width / 2, height * 0.60);
+
+    ctx.restore();
+  }
+
+  /**
    * 渲染自动保存提示
    */
   _renderAutoSaveHint(ctx, width, height, cfg) {
@@ -767,45 +830,58 @@ export class EndScene extends Scene {
   }
 
   /**
-   * 渲染「再画一幅」按钮
+   * 渲染底部双按钮（返回 + 再来一局）
    */
   _renderReplayButton(ctx, width, height, cfg) {
     const revealAlpha = Math.min((this._time - TIMELINE.button) / 0.3, 1);
 
-    const btnW = width * 0.48;
-    const btnH = 48;
-    const btnX = (width - btnW) / 2;
+    const btnW = width * 0.35;
+    const btnH = 44;
+    const gap = 16;
+    const totalW = btnW * 2 + gap;
+    const startX = (width - totalW) / 2;
     const btnY = Math.min(height * 0.88, height - 60);
     const btnR = cfg.buttonRadius;
 
-    this._btnArea = { x: btnX, y: btnY, w: btnW, h: btnH };
+    // 两个按钮区域
+    this._btnAreas = [
+      { x: startX, y: btnY, w: btnW, h: btnH, action: 'save_and_menu' },
+      { x: startX + btnW + gap, y: btnY, w: btnW, h: btnH, action: 'replay' },
+    ];
+    // 兼容旧代码可能引用 _btnArea
+    this._btnArea = this._btnAreas[1];
 
-    ctx.save();
-    ctx.globalAlpha = this._alpha * revealAlpha;
+    const labels = ['返回', '再来一局'];
 
-    // 按钮呼吸发光
-    const btnGlow = 0.6 + Math.sin(this._time * 2) * 0.15;
+    for (let i = 0; i < 2; i++) {
+      const area = this._btnAreas[i];
+      ctx.save();
+      ctx.globalAlpha = this._alpha * revealAlpha;
 
-    // 背景
-    ctx.fillStyle = cfg.buttonBg;
-    this._roundRect(ctx, btnX, btnY, btnW, btnH, btnR);
-    ctx.fill();
+      // 按钮呼吸发光（保留现有风格）
+      const btnGlow = 0.6 + Math.sin(this._time * 2) * 0.15;
 
-    // 边框
-    ctx.strokeStyle = cfg.buttonBorder;
-    ctx.lineWidth = 1;
-    this._roundRect(ctx, btnX, btnY, btnW, btnH, btnR);
-    ctx.stroke();
+      // 背景
+      ctx.fillStyle = cfg.buttonBg;
+      this._roundRect(ctx, area.x, area.y, area.w, area.h, btnR);
+      ctx.fill();
 
-    // 文字
-    ctx.globalAlpha = this._alpha * revealAlpha * btnGlow;
-    ctx.fillStyle = cfg.buttonTextColor;
-    ctx.font = '18px serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('再画一幅', width / 2, btnY + btnH / 2);
+      // 边框
+      ctx.strokeStyle = cfg.buttonBorder;
+      ctx.lineWidth = 1;
+      this._roundRect(ctx, area.x, area.y, area.w, area.h, btnR);
+      ctx.stroke();
 
-    ctx.restore();
+      // 文字（带呼吸发光）
+      ctx.globalAlpha = this._alpha * revealAlpha * btnGlow;
+      ctx.fillStyle = cfg.buttonTextColor;
+      ctx.font = '14px serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(labels[i], area.x + area.w / 2, area.y + area.h / 2);
+
+      ctx.restore();
+    }
   }
 
   /**

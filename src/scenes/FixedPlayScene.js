@@ -3,6 +3,7 @@
  * @description 定纸修行模式——有限画布·墨灵栖息地
  *              继承PlayScene，覆盖Camera为固定模式（禁用缩放/平移）
  *              墨量起始减半，画布下方增加墨灵栖息地
+ *              栖息地生态：同类吸引、异类排斥、低概率繁衍，上限20
  *              结束条件：墨量耗尽 或 手动结束
  * @exports FixedPlayScene
  * @dependencies PlayScene, config, constants, eventBus
@@ -11,8 +12,11 @@
 
 import { PlayScene } from './PlayScene.js';
 import { config } from '../config.js';
-import { SPIRIT_CONFIG, INK_CONFIG, INK_TYPES } from '../constants.js';
+import { SPIRIT_CONFIG, SPIRIT_TYPES, INK_CONFIG, INK_TYPES } from '../constants.js';
 import { eventBus } from '../eventBus.js';
+
+/** 栖息地墨灵上限 */
+const HABITAT_MAX = 20;
 
 export class FixedPlayScene extends PlayScene {
   enter() {
@@ -30,9 +34,10 @@ export class FixedPlayScene extends PlayScene {
       this._inkMeter._maxInk = halfInk;
     }
 
-    // ─── 墨灵栖息地 ───
-    this._habitatSpirits = []; // 栖息地中的墨灵数据
+    // ─── 墨灵栖息地生态 ───
+    this._habitatSpirits = []; // 栖息地中的墨灵实体 [{x,y,type,rarity,inkType,age,vx,vy,targetX,targetY}]
     this._habitatTime = 0;
+    this._habitatReproTimer = 0; // 繁衍检测计时器
 
     // ─── 缓存Canvas尺寸 ───
     this._canvasHeight = fixedCfg.canvasHeight;
@@ -49,11 +54,70 @@ export class FixedPlayScene extends PlayScene {
       }
     }
 
-    // ─── 监听墨灵诞生，添加到栖息地 ───
-    this._unsubHabitatSpirit = eventBus.on('spirit:born', (data) => {
-      // data 由 SpiritManager.spawnSpirit 触发后、PlayScene的LOOP_DETECTED里spawnSpirit返回bornType
-      // 我们在 LOOP_DETECTED 的处理之后通过自己的回调来追踪
+    // ─── 监听回路闭合→墨灵诞生，添加到栖息地 ───
+    this._unsubHabitatLoop = eventBus.on('loop:detected', (data) => {
+      this._addHabitatSpirit(data);
     });
+  }
+
+  /**
+   * 将新诞生的墨灵添加到栖息地
+   */
+  _addHabitatSpirit(data) {
+    if (this._habitatSpirits.length >= HABITAT_MAX) return;
+
+    // 从回路中心位置映射到栖息地区域内的随机位置
+    const nodes = data.loop ? data.loop.nodes : [];
+    let cx = 0, cy = 0;
+    if (nodes.length > 0) {
+      for (const n of nodes) { cx += n.x; cy += n.y; }
+      cx /= nodes.length;
+      cy /= nodes.length;
+    }
+
+    // 映射到栖息地区域
+    const padding = 20;
+    const area = {
+      x: padding,
+      y: this._habitatY + 22,
+      w: this.width - padding * 2,
+      h: this._habitatHeight - 30,
+    };
+
+    const spiritConf = SPIRIT_CONFIG[this._inkType] || SPIRIT_CONFIG[SPIRIT_TYPES.MOYU];
+    // 使用当前墨色对应的基础墨灵类型
+    const bornTypes = this._getBornTypeForInk(this._inkType);
+    const chosenType = bornTypes[Math.floor(Math.random() * bornTypes.length)];
+    const chosenConf = SPIRIT_CONFIG[chosenType] || spiritConf;
+
+    this._habitatSpirits.push({
+      x: area.x + Math.random() * area.w,
+      y: area.y + Math.random() * area.h,
+      type: chosenType,
+      rarity: chosenConf.rarity || 1,
+      inkType: this._inkType,
+      age: 0,
+      vx: 0,
+      vy: 0,
+      targetX: area.x + Math.random() * area.w,
+      targetY: area.y + Math.random() * area.h,
+    });
+  }
+
+  /**
+   * 根据墨色获取可能诞生的墨灵类型列表
+   */
+  _getBornTypeForInk(inkType) {
+    const map = {
+      [INK_TYPES.XUAN]: [SPIRIT_TYPES.MOYU, SPIRIT_TYPES.MOSHE, SPIRIT_TYPES.MODIE],
+      [INK_TYPES.ZHE]: [SPIRIT_TYPES.MOLU, SPIRIT_TYPES.MOXIONG],
+      [INK_TYPES.ZHU]: [SPIRIT_TYPES.MOQUE, SPIRIT_TYPES.MOHU],
+      [INK_TYPES.BI]: [SPIRIT_TYPES.MOHE, SPIRIT_TYPES.MOWA],
+      [INK_TYPES.QING]: [SPIRIT_TYPES.MOGUI, SPIRIT_TYPES.MOJING],
+      [INK_TYPES.ZI]: [SPIRIT_TYPES.MOZHU, SPIRIT_TYPES.MOFU],
+      [INK_TYPES.JIN]: [SPIRIT_TYPES.MOFENG, SPIRIT_TYPES.MOLONG],
+    };
+    return map[inkType] || [SPIRIT_TYPES.MOYU];
   }
 
   /**
@@ -73,8 +137,174 @@ export class FixedPlayScene extends PlayScene {
 
     this._habitatTime += dt;
 
+    // 更新栖息地生态
+    this._updateHabitatSpirits(dt);
+
     // 调用父类update（但Camera固定，所以世界坐标=屏幕坐标）
     super.update(dt, input);
+  }
+
+  /**
+   * 更新栖息地墨灵生态——移动+吸引排斥+繁衍
+   */
+  _updateHabitatSpirits(dt) {
+    const spirits = this._habitatSpirits;
+    if (spirits.length === 0) return;
+
+    const padding = 20;
+    const area = {
+      x: padding,
+      y: this._habitatY + 22,
+      w: this.width - padding * 2,
+      h: this._habitatHeight - 30,
+    };
+
+    // 更新年龄
+    for (const s of spirits) {
+      s.age += dt;
+    }
+
+    // ─── 移动：向目标点缓慢移动（lerp ~30px/s） ───
+    const moveSpeed = 30;
+    for (const s of spirits) {
+      const dx = s.targetX - s.x;
+      const dy = s.targetY - s.y;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+
+      if (dist > 2) {
+        const step = Math.min(moveSpeed * dt, dist);
+        s.x += (dx / dist) * step;
+        s.y += (dy / dist) * step;
+      } else {
+        // 到达目标点，选择新的随机目标
+        s.targetX = area.x + Math.random() * area.w;
+        s.targetY = area.y + Math.random() * area.h;
+      }
+
+      // 硬边界约束
+      s.x = Math.max(area.x, Math.min(area.x + area.w, s.x));
+      s.y = Math.max(area.y, Math.min(area.y + area.h, s.y));
+    }
+
+    // ─── 同类吸引：同 inkType 60px 内互相靠近 ───
+    const ATTRACT_DIST = 60;
+    const ATTRACT_FORCE = 8;
+    for (let i = 0; i < spirits.length; i++) {
+      for (let j = i + 1; j < spirits.length; j++) {
+        const a = spirits[i];
+        const b = spirits[j];
+        if (a.inkType !== b.inkType) continue;
+
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist < ATTRACT_DIST && dist > 10) {
+          const force = ATTRACT_FORCE * dt * (1 - dist / ATTRACT_DIST);
+          const nx = dx / dist;
+          const ny = dy / dist;
+          a.x += nx * force;
+          a.y += ny * force;
+          b.x -= nx * force;
+          b.y -= ny * force;
+        }
+      }
+    }
+
+    // ─── 异类排斥：不同 inkType 40px 内互相远离 ───
+    const REPEL_DIST = 40;
+    const REPEL_FORCE = 15;
+    for (let i = 0; i < spirits.length; i++) {
+      for (let j = i + 1; j < spirits.length; j++) {
+        const a = spirits[i];
+        const b = spirits[j];
+        if (a.inkType === b.inkType) continue;
+
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist < REPEL_DIST && dist > 1) {
+          const force = REPEL_FORCE * dt * (1 - dist / REPEL_DIST);
+          const nx = dx / dist;
+          const ny = dy / dist;
+          a.x -= nx * force;
+          a.y -= ny * force;
+          b.x += nx * force;
+          b.y += ny * force;
+        }
+      }
+    }
+
+    // 边界约束（吸引排斥后可能越界）
+    for (const s of spirits) {
+      s.x = Math.max(area.x, Math.min(area.x + area.w, s.x));
+      s.y = Math.max(area.y, Math.min(area.y + area.h, s.y));
+    }
+
+    // ─── 繁衍：同 spiritType 两只 <30px → 2%/秒概率 → 后代 ───
+    this._habitatReproTimer += dt;
+    if (this._habitatReproTimer >= 1.0) {
+      this._habitatReproTimer = 0;
+      if (spirits.length < HABITAT_MAX) {
+        this._tryReproduction(spirits, area);
+      }
+    }
+  }
+
+  /**
+   * 尝试繁衍——每秒检测一次
+   */
+  _tryReproduction(spirits, area) {
+    const REPRO_DIST = 30;
+    const REPRO_CHANCE = 0.02; // 2%每秒
+
+    for (let i = 0; i < spirits.length; i++) {
+      for (let j = i + 1; j < spirits.length; j++) {
+        const a = spirits[i];
+        const b = spirits[j];
+        if (a.type !== b.type) continue;
+
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist < REPRO_DIST && Math.random() < REPRO_CHANCE) {
+          // 繁衍成功：后代 rarity = min(parent+1, 4)
+          const childRarity = Math.min(Math.max(a.rarity, b.rarity) + 1, 4);
+          // 选择该墨色系中符合子代稀有度的类型
+          const childType = this._findTypeByInkAndRarity(a.inkType, childRarity);
+          if (childType) {
+            spirits.push({
+              x: (a.x + b.x) / 2,
+              y: (a.y + b.y) / 2,
+              type: childType,
+              rarity: childRarity,
+              inkType: a.inkType,
+              age: 0,
+              vx: 0,
+              vy: 0,
+              targetX: area.x + Math.random() * area.w,
+              targetY: area.y + Math.random() * area.h,
+            });
+          }
+          return; // 每秒最多一次繁衍
+        }
+      }
+    }
+  }
+
+  /**
+   * 根据墨色和稀有度查找墨灵类型
+   */
+  _findTypeByInkAndRarity(inkType, rarity) {
+    for (const [type, conf] of Object.entries(SPIRIT_CONFIG)) {
+      if (conf.inkType === inkType && conf.rarity === rarity) {
+        return type;
+      }
+    }
+    // 如果找不到精确匹配，返回该墨色系的任一类型
+    for (const [type, conf] of Object.entries(SPIRIT_CONFIG)) {
+      if (conf.inkType === inkType) return type;
+    }
+    return SPIRIT_TYPES.MOYU;
   }
 
   /**
@@ -116,10 +346,8 @@ export class FixedPlayScene extends PlayScene {
     ctx.textAlign = 'center';
     ctx.fillText('墨灵栖息地', w / 2, hY + 14);
 
-    // ─── 收集到的墨灵在栖息地中游荡 ───
-    // 从SpiritManager获取当前所有墨灵
-    const spirits = this._spiritMgr ? this._spiritMgr._spirits : [];
-    if (spirits.length === 0) {
+    // ─── 渲染栖息地墨灵 ───
+    if (this._habitatSpirits.length === 0) {
       ctx.fillStyle = 'rgba(26,26,26,0.15)';
       ctx.font = '11px serif';
       ctx.fillText('尚未有墨灵栖息', w / 2, hY + this._habitatHeight / 2 + 8);
@@ -127,7 +355,6 @@ export class FixedPlayScene extends PlayScene {
       return;
     }
 
-    // 将墨灵按比例映射到栖息地区域
     const padding = 16;
     const area = {
       x: padding,
@@ -136,48 +363,38 @@ export class FixedPlayScene extends PlayScene {
       h: this._habitatHeight - 30,
     };
 
-    // 计算栖息地色调——根据墨灵种类决定
-    this._renderHabitatSpirits(ctx, spirits, area);
+    this._renderHabitatSpirits(ctx, area);
+
+    // 栖息地整体色调
+    this._renderHabitatAmbience(ctx, area);
 
     ctx.restore();
   }
 
   /**
-   * 渲染栖息地中的墨灵
+   * 渲染栖息地中的墨灵——从 _habitatSpirits 读位置
    */
-  _renderHabitatSpirits(ctx, spirits, area) {
+  _renderHabitatSpirits(ctx, area) {
     const t = this._habitatTime;
+    const spirits = this._habitatSpirits;
 
     for (let i = 0; i < spirits.length; i++) {
       const s = spirits[i];
       const spiritConf = SPIRIT_CONFIG[s.type];
       if (!spiritConf) continue;
 
-      // 在栖息地区域中均匀分布+小幅度游荡
-      const cols = Math.ceil(Math.sqrt(spirits.length));
-      const row = Math.floor(i / cols);
-      const col = i % cols;
-      const cellW = area.w / cols;
-      const cellH = area.h / Math.ceil(spirits.length / cols);
-      const cx = area.x + col * cellW + cellW / 2;
-      const cy = area.y + row * cellH + cellH / 2;
-
-      // 微小游荡
-      const wanderX = Math.sin(t * 1.5 + i * 2.1) * 6;
-      const wanderY = Math.cos(t * 1.2 + i * 1.7) * 4;
-
-      const x = cx + wanderX;
-      const y = cy + wanderY;
-      const r = Math.min(8, Math.min(cellW, cellH) / 2.5);
+      const x = s.x;
+      const y = s.y;
+      const r = Math.min(8, Math.min(area.w, area.h) / (Math.sqrt(spirits.length) * 2.5));
 
       // 墨灵颜色
       const inkConf = INK_CONFIG[spiritConf.inkType] || INK_CONFIG[INK_TYPES.XUAN];
 
-      // 墨灵图片或彩色圆点
       ctx.save();
       ctx.shadowColor = inkConf.glowColor;
       ctx.shadowBlur = 4 + spiritConf.rarity * 3;
 
+      // 墨灵图片或彩色圆点
       const img = this._habitatImages.get(s.type);
       if (img && img.complete && img.naturalWidth > 0) {
         ctx.beginPath();
@@ -201,17 +418,25 @@ export class FixedPlayScene extends PlayScene {
         ctx.stroke();
       }
 
+      // 新生墨灵（age<2s）闪烁效果
+      if (s.age < 2) {
+        const birthAlpha = 0.5 * (1 - s.age / 2);
+        ctx.globalAlpha = birthAlpha;
+        ctx.fillStyle = 'rgba(255,255,255,0.6)';
+        ctx.beginPath();
+        ctx.arc(x, y, r + 5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
       ctx.restore();
     }
-
-    // 栖息地整体色调——根据墨灵种类混合
-    this._renderHabitatAmbience(ctx, spirits, area);
   }
 
   /**
    * 渲染栖息地氛围光效
    */
-  _renderHabitatAmbience(ctx, spirits, area) {
+  _renderHabitatAmbience(ctx, area) {
+    const spirits = this._habitatSpirits;
     if (spirits.length < 2) return;
 
     // 统计稀有度
@@ -262,6 +487,6 @@ export class FixedPlayScene extends PlayScene {
 
   exit() {
     super.exit();
-    if (this._unsubHabitatSpirit) this._unsubHabitatSpirit();
+    if (this._unsubHabitatLoop) this._unsubHabitatLoop();
   }
 }

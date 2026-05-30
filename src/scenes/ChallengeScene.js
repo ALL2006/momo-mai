@@ -14,6 +14,7 @@ import { config } from '../config.js';
 import { SPIRIT_CONFIG, INK_TYPES, EVENTS } from '../constants.js';
 import { eventBus } from '../eventBus.js';
 import { ChallengeManager } from '../systems/ChallengeManager.js';
+import { dist } from '../utils/math.js';
 
 export class ChallengeScene extends FixedPlayScene {
   enter() {
@@ -30,10 +31,32 @@ export class ChallengeScene extends FixedPlayScene {
       this._inkMeter._maxInk = inkAmount;
     }
 
-    // ─── 覆盖LOOP_DETECTED监听——通知ChallengeManager ───
+    // ─── 覆盖LOOP_DETECTED监听——通知ChallengeManager + 嵌套检测 ───
     // 父类已经监听了LOOP_DETECTED，我们在这里额外通知ChallengeManager
     this._unsubChallengeLoop = eventBus.on(EVENTS.LOOP_DETECTED, (data) => {
       this._challengeMgr.onLoopDetected(this._inkType);
+
+      // 嵌套回路检测：判断新回路中心是否在已有回路内
+      if (!this._challengeMgr._progress.hasNestedLoop && data.loop && data.loop.nodes) {
+        const loops = this._loopDetector.getLoops();
+        if (loops.length >= 2) {
+          // 计算新回路中心
+          const newNodes = data.loop.nodes;
+          let ncx = 0, ncy = 0;
+          for (const n of newNodes) { ncx += n.x; ncy += n.y; }
+          ncx /= newNodes.length;
+          ncy /= newNodes.length;
+
+          // 检查新回路中心是否在某个已有回路内部（点在多边形内）
+          for (const existingLoop of loops) {
+            if (existingLoop.nodes === newNodes) continue; // 跳过自己
+            if (this._pointInPolygon(ncx, ncy, existingLoop.nodes)) {
+              this._challengeMgr.onNestedLoop();
+              break;
+            }
+          }
+        }
+      }
     });
 
     // ─── 监听墨灵诞生——通知ChallengeManager ───
@@ -77,5 +100,22 @@ export class ChallengeScene extends FixedPlayScene {
     if (this._unsubChallengeSpirit) this._unsubChallengeSpirit();
     if (this._unsubChallengeFusion) this._unsubChallengeFusion();
     if (this._challengeMgr) this._challengeMgr.clear();
+  }
+
+  /**
+   * 点在多边形内检测（射线法）
+   */
+  _pointInPolygon(px, py, polygon) {
+    if (!polygon || polygon.length < 3) return false;
+    let inside = false;
+    for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+      const xi = polygon[i].x, yi = polygon[i].y;
+      const xj = polygon[j].x, yj = polygon[j].y;
+      if (((yi > py) !== (yj > py)) &&
+          (px < (xj - xi) * (py - yi) / (yj - yi) + xi)) {
+        inside = !inside;
+      }
+    }
+    return inside;
   }
 }
