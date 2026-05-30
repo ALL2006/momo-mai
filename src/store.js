@@ -32,6 +32,10 @@ const defaultState = {
     loopCount: 0,
     /** 各墨色的墨灵数量分布 */
     inkDistribution: {},
+    /** 各墨灵类型的数量分布 */
+    spiritTypeDistribution: {},
+    /** 已发现的墨灵类型列表 */
+    discoveredTypes: [],
   },
 };
 
@@ -93,6 +97,14 @@ class Store {
       // 兼容旧存档中缺少 inkDistribution 的情况
       if (!this._state.stats.inkDistribution) {
         this._state.stats.inkDistribution = {};
+      }
+      // 兼容旧存档中缺少 spiritTypeDistribution 的情况
+      if (!this._state.stats.spiritTypeDistribution) {
+        this._state.stats.spiritTypeDistribution = {};
+      }
+      // 兼容旧存档中缺少 discoveredTypes 的情况
+      if (!this._state.stats.discoveredTypes) {
+        this._state.stats.discoveredTypes = [];
       }
     }
   }

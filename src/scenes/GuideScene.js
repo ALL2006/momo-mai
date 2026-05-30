@@ -1,9 +1,10 @@
 /**
  * @module GuideScene
- * @description 墨灵图鉴面板——半透明暗色覆盖层，显示本局已收集的墨灵统计
+ * @description 墨灵图鉴面板——半透明暗色覆盖层，显示7种墨灵的收集状态
+ *              已发现的墨灵：显示图片(或彩色形状fallback) + 名称 + 稀有度★☆ + 数量×N
+ *              未发现的墨灵：灰色剪影 + "???" + 暗色星星 + 无数量
  *              场景流转：PlayScene → push GuideScene（PlayScene暂停）→ pop → PlayScene恢复
- *              数据来源：store.stats（PlayScene在push前写入，含墨色分布）
- *              内容：总数统计 + 四种墨色分布 + 返回按钮
+ *              数据来源：store.stats（PlayScene在push前写入，含墨灵类型分布）
  * @exports GuideScene
  * @dependencies Scene, store, config, constants
  * @status complete
@@ -12,7 +13,7 @@
 import { Scene } from '../core/Scene.js';
 import { store } from '../store.js';
 import { config } from '../config.js';
-import { INK_CONFIG, INK_TYPES } from '../constants.js';
+import { INK_CONFIG, INK_TYPES, SPIRIT_TYPES, SPIRIT_CONFIG, SPIRIT_ORDER } from '../constants.js';
 
 /** 淡入动画速度（透明度/秒） */
 const FADE_SPEED = 3.0;
@@ -25,10 +26,8 @@ const TEXTS = {
   backBtn: '返回',
   empty: '还没有墨灵',
   emptyHint: '画出闭合回路试试~',
+  undiscovered: '???',
 };
-
-/** 墨色显示顺序 */
-const INK_ORDER = [INK_TYPES.XUAN, INK_TYPES.ZHU, INK_TYPES.QING, INK_TYPES.JIN];
 
 export class GuideScene extends Scene {
   enter() {
@@ -45,10 +44,30 @@ export class GuideScene extends Scene {
       strokeCount: 0,
       loopCount: 0,
       inkDistribution: {},
+      spiritTypeDistribution: {},
+      discoveredTypes: [],
     };
 
     /** 返回按钮碰撞区域（render时计算） */
     this._btnArea = null;
+
+    /**
+     * 墨灵图片缓存（用于图鉴面板缩略图显示）
+     * @type {Map<string, HTMLImageElement>}
+     */
+    this._images = new Map();
+    this._preloadImages();
+  }
+
+  /**
+   * 预加载墨灵图片用于面板缩略图
+   */
+  _preloadImages() {
+    for (const [type, conf] of Object.entries(SPIRIT_CONFIG)) {
+      const img = new Image();
+      img.src = conf.imagePath;
+      this._images.set(type, img);
+    }
   }
 
   /**
@@ -80,7 +99,7 @@ export class GuideScene extends Scene {
   }
 
   /**
-   * 渲染——半透明覆盖 → 面板卡片 → 标题 → 统计 → 墨色分布 → 返回按钮
+   * 渲染——半透明覆盖 → 面板卡片 → 标题 → 统计 → 7种墨灵列表 → 返回按钮
    * @param {CanvasRenderingContext2D} ctx
    */
   render(ctx) {
@@ -91,9 +110,9 @@ export class GuideScene extends Scene {
     ctx.fillStyle = `rgba(0,0,0,${0.6 * this._alpha})`;
     ctx.fillRect(0, 0, width, height);
 
-    // 2. 面板卡片
-    const panelW = width * 0.82;
-    const panelH = height * 0.55;
+    // 2. 面板卡片（高度从0.55→0.72，容纳7行墨灵）
+    const panelW = width * 0.85;
+    const panelH = height * 0.72;
     const panelX = (width - panelW) / 2;
     const panelY = (height - panelH) / 2;
 
@@ -113,13 +132,13 @@ export class GuideScene extends Scene {
 
     // 3. 标题「墨灵图鉴」
     ctx.fillStyle = cfg.titleColor;
-    ctx.font = 'bold 24px serif';
+    ctx.font = 'bold 22px serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(TEXTS.title, width / 2, panelY + 40);
+    ctx.fillText(TEXTS.title, width / 2, panelY + 32);
 
     // 标题下金色装饰线
-    const lineY = panelY + 58;
+    const lineY = panelY + 48;
     const lineW = panelW * 0.22;
     ctx.strokeStyle = 'rgba(255,215,0,0.3)';
     ctx.lineWidth = 0.8;
@@ -131,81 +150,138 @@ export class GuideScene extends Scene {
     // 读取统计
     const stats = this._stats;
     const spiritCount = stats.spiritCount || 0;
-    const inkDist = stats.inkDistribution || {};
+    const typeDist = stats.spiritTypeDistribution || {};
+    const discoveredTypes = stats.discoveredTypes || [];
 
     if (spiritCount === 0) {
       // ── 空状态 ──
       ctx.fillStyle = cfg.hintColor;
       ctx.font = '16px serif';
       ctx.textAlign = 'center';
-      ctx.fillText(TEXTS.empty, width / 2, panelY + panelH * 0.4);
+      ctx.fillText(TEXTS.empty, width / 2, panelY + panelH * 0.35);
       ctx.font = '13px serif';
       ctx.fillStyle = 'rgba(245,240,232,0.25)';
-      ctx.fillText(TEXTS.emptyHint, width / 2, panelY + panelH * 0.4 + 26);
+      ctx.fillText(TEXTS.emptyHint, width / 2, panelY + panelH * 0.35 + 26);
     } else {
       // ── 4. 总数统计 ──
-      const countY = panelY + 85;
+      const countY = panelY + 70;
       ctx.fillStyle = cfg.statsColor;
-      ctx.font = '15px serif';
+      ctx.font = '14px serif';
       ctx.textAlign = 'center';
       ctx.fillText(TEXTS.totalLabel, width / 2, countY);
 
       // 金色大数字
       ctx.fillStyle = cfg.statValueColor;
-      ctx.font = 'bold 38px serif';
-      ctx.fillText(`${spiritCount}`, width / 2 - 8, countY + 40);
+      ctx.font = 'bold 32px serif';
+      ctx.fillText(`${spiritCount}`, width / 2 - 6, countY + 32);
 
       // 单位
       ctx.fillStyle = cfg.statsColor;
-      ctx.font = '14px serif';
+      ctx.font = '13px serif';
       ctx.textAlign = 'left';
-      ctx.fillText(TEXTS.unit, width / 2 + 20, countY + 40);
+      ctx.fillText(TEXTS.unit, width / 2 + 16, countY + 32);
 
-      // ── 5. 墨色分布 ──
-      const distStartY = countY + 76;
-      const distSpacing = 38;
+      // ── 5. 7种墨灵列表 ──
+      const listStartY = countY + 60;
+      const listSpacing = 34;
+      const iconSize = 14; // 缩略图半径
 
-      for (let i = 0; i < INK_ORDER.length; i++) {
-        const inkType = INK_ORDER[i];
-        const inkConf = INK_CONFIG[inkType];
-        const count = inkDist[inkType] || 0;
-        const dy = distStartY + i * distSpacing;
+      for (let i = 0; i < SPIRIT_ORDER.length; i++) {
+        const spiritType = SPIRIT_ORDER[i];
+        const spiritConf = SPIRIT_CONFIG[spiritType];
+        const count = typeDist[spiritType] || 0;
+        const discovered = discoveredTypes.includes(spiritType);
+        const dy = listStartY + i * listSpacing;
 
         // 微浮动效果（每项不同相位）
         const floatOffset = Math.sin(this._time * 1.5 + i * 1.3) * 1.5;
 
-        // 墨色圆点
-        ctx.fillStyle = inkConf.color;
-        ctx.beginPath();
-        ctx.arc(panelX + panelW * 0.2, dy + floatOffset, 8, 0, Math.PI * 2);
-        ctx.fill();
+        // 图标位置
+        const iconCX = panelX + panelW * 0.14;
+        const iconCY = dy + floatOffset;
 
-        // 发光描边
-        ctx.strokeStyle = inkConf.glowColor;
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.arc(panelX + panelW * 0.2, dy + floatOffset, 10, 0, Math.PI * 2);
-        ctx.stroke();
+        if (discovered) {
+          // ── 已发现的墨灵 ──
 
-        // 墨色名称
-        ctx.fillStyle = cfg.statsColor;
-        ctx.font = '15px serif';
-        ctx.textAlign = 'left';
-        ctx.fillText(inkConf.name, panelX + panelW * 0.33, dy + floatOffset + 1);
+          // 尝试绘制图片缩略图
+          const img = this._images.get(spiritType);
+          if (img && img.complete && img.naturalWidth > 0) {
+            ctx.drawImage(img, iconCX - iconSize, iconCY - iconSize, iconSize * 2, iconSize * 2);
+          } else {
+            // 无图片fallback：绘制彩色圆点
+            const inkConf = INK_CONFIG[spiritConf.inkType];
+            ctx.fillStyle = inkConf.color;
+            ctx.beginPath();
+            ctx.arc(iconCX, iconCY, iconSize * 0.6, 0, Math.PI * 2);
+            ctx.fill();
+            // 发光描边
+            ctx.strokeStyle = inkConf.glowColor;
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.arc(iconCX, iconCY, iconSize * 0.8, 0, Math.PI * 2);
+            ctx.stroke();
+          }
 
-        // 数量（有值=金色，无值=灰色）
-        ctx.fillStyle = count > 0 ? cfg.statValueColor : cfg.hintColor;
-        ctx.font = 'bold 17px serif';
-        ctx.textAlign = 'right';
-        ctx.fillText(`×${count}`, panelX + panelW * 0.78, dy + floatOffset + 1);
+          // 名称（亮色）
+          ctx.fillStyle = cfg.statsColor;
+          ctx.font = '15px serif';
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(spiritConf.name, panelX + panelW * 0.26, iconCY);
+
+          // 稀有度星星（金色）
+          const starX = panelX + panelW * 0.56;
+          ctx.fillStyle = 'rgba(255,215,0,0.7)';
+          ctx.font = '11px serif';
+          let starStr = '';
+          for (let s = 0; s < spiritConf.rarity; s++) starStr += '★';
+          for (let s = spiritConf.rarity; s < 4; s++) starStr += '☆';
+          ctx.fillText(starStr, starX, iconCY);
+
+          // 数量（金色）
+          ctx.fillStyle = cfg.statValueColor;
+          ctx.font = 'bold 15px serif';
+          ctx.textAlign = 'right';
+          ctx.fillText(`×${count}`, panelX + panelW * 0.88, iconCY);
+
+        } else {
+          // ── 未发现的墨灵 ──
+
+          // 灰色剪影（圆形）
+          ctx.fillStyle = 'rgba(245,240,232,0.08)';
+          ctx.beginPath();
+          ctx.arc(iconCX, iconCY, iconSize * 0.6, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(245,240,232,0.12)';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.arc(iconCX, iconCY, iconSize * 0.8, 0, Math.PI * 2);
+          ctx.stroke();
+
+          // "???"
+          ctx.fillStyle = 'rgba(245,240,232,0.15)';
+          ctx.font = '15px serif';
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(TEXTS.undiscovered, panelX + panelW * 0.26, iconCY);
+
+          // 暗色星星
+          const starX = panelX + panelW * 0.56;
+          ctx.fillStyle = 'rgba(245,240,232,0.08)';
+          ctx.font = '11px serif';
+          let starStr = '';
+          for (let s = 0; s < spiritConf.rarity; s++) starStr += '★';
+          for (let s = spiritConf.rarity; s < 4; s++) starStr += '☆';
+          ctx.fillText(starStr, starX, iconCY);
+        }
       }
     }
 
     // ── 6. 「返回」按钮 ──
-    const btnW = panelW * 0.5;
-    const btnH = 42;
+    const btnW = panelW * 0.45;
+    const btnH = 38;
     const btnX = (width - btnW) / 2;
-    const btnY = panelY + panelH - 60;
+    const btnY = panelY + panelH - 54;
 
     // 保存按钮碰撞区域
     this._btnArea = { x: btnX, y: btnY, w: btnW, h: btnH };
@@ -224,7 +300,7 @@ export class GuideScene extends Scene {
 
     ctx.globalAlpha = this._alpha * btnAlpha;
     ctx.fillStyle = cfg.buttonTextColor;
-    ctx.font = '16px serif';
+    ctx.font = '15px serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(TEXTS.backBtn, width / 2, btnY + btnH / 2);
@@ -242,8 +318,8 @@ export class GuideScene extends Scene {
   _getPanelLayout() {
     const w = this.game.width;
     const h = this.game.height;
-    const pw = w * 0.82;
-    const ph = h * 0.55;
+    const pw = w * 0.85;
+    const ph = h * 0.72;
     return {
       px: (w - pw) / 2,
       py: (h - ph) / 2,

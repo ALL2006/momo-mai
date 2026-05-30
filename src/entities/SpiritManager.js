@@ -1,17 +1,19 @@
 /**
  * @module SpiritManager
  * @description 墨灵管理器——回路闭合时诞生墨灵，墨灵有自主行为（呼吸+漫游）
- *              墨灵是游戏最核心的交互对象：每个回路诞生一只墨灵
+ *              7种墨灵类型：墨鱼/墨蛇/墨蝶/墨雀/墨龟/墨凤/墨龙
+ *              类型判定基于墨色+回路形状（周长/宽高比/节点数/嵌套）
  *              行为状态机：born(1s膨胀) → idle(原地浮动+呼吸) → wander(向外漫游) → idle
  *              点击墨灵触发「欢喜」反应：弹跳缩放 + 亮度闪烁
  *              墨灵总数>=3时解锁金墨
+ *              图片预加载：构造时加载7张PNG，失败时静默降级为代码绘制fallback
  * @exports SpiritManager
  * @dependencies config, constants, eventBus
  * @status complete
  */
 
 import { config } from '../config.js';
-import { INK_TYPES, INK_CONFIG, EVENTS } from '../constants.js';
+import { INK_TYPES, INK_CONFIG, SPIRIT_TYPES, SPIRIT_CONFIG, EVENTS } from '../constants.js';
 import { eventBus } from '../eventBus.js';
 
 /**
@@ -32,20 +34,27 @@ class Spirit {
   /**
    * @param {number} x - 诞生位置X（回路中心）
    * @param {number} y - 诞生位置Y（回路中心）
-   * @param {string} inkType - 墨色类型（INK_TYPES枚举）
+   * @param {string} spiritType - 墨灵类型（SPIRIT_TYPES枚举）
    * @param {number} now - 诞生时刻（全局时间秒）
    */
-  constructor(x, y, inkType, now) {
+  constructor(x, y, spiritType, now) {
     /** 中心位置（诞生点=回路中心） */
     this.x = x;
     this.y = y;
     /** 诞生点（漫游的锚点） */
     this.homeX = x;
     this.homeY = y;
-    /** 碰撞/渲染半径 */
-    this.radius = config.spirit.radius;
-    /** 墨色类型 */
-    this.inkType = inkType;
+
+    /** 墨灵类型（SPIRIT_TYPES枚举） */
+    this.spiritType = spiritType;
+    /** 墨灵配置（从SPIRIT_CONFIG读取） */
+    this.spiritConf = SPIRIT_CONFIG[spiritType];
+
+    /** 碰撞/渲染半径（从配置读取） */
+    this.radius = this.spiritConf.behavior.radius;
+    /** 墨色类型（从配置读取） */
+    this.inkType = this.spiritConf.inkType;
+
     /** 行为阶段：born → idle → wander */
     this.phase = 'born';
     /** 诞生时刻 */
@@ -87,6 +96,33 @@ export class SpiritManager {
 
     /** 是否已触发金墨解锁（只触发一次） */
     this._jinUnlocked = false;
+
+    /**
+     * 墨灵图片缓存（预加载7张PNG）
+     * @type {Map<string, HTMLImageElement>}
+     */
+    this._images = new Map();
+
+    /** 预加载墨灵图片 */
+    this._preloadImages();
+  }
+
+  /**
+   * 预加载7张墨灵PNG到缓存
+   * 加载成功后可切换为图片渲染，失败静默降级为代码绘制fallback
+   */
+  _preloadImages() {
+    for (const [type, conf] of Object.entries(SPIRIT_CONFIG)) {
+      const img = new Image();
+      img.onload = () => {
+        // 加载成功，图片已缓存
+      };
+      img.onerror = () => {
+        // 静默降级，fallback绘制
+      };
+      img.src = conf.imagePath;
+      this._images.set(type, img);
+    }
   }
 
   /**
@@ -103,8 +139,9 @@ export class SpiritManager {
    *
    * @param {{loop:{nodes:Array<{x:number,y:number}>}, nodes:Array}} data - 回路检测事件数据
    * @param {string} inkType - 当前使用的墨色类型
+   * @param {Array<{nodes:Array<{x:number,y:number}>}>} existingLoops - 已有回路列表（嵌套检测用）
    */
-  spawnSpirit(data, inkType) {
+  spawnSpirit(data, inkType, existingLoops) {
     // 计算回路中心（所有节点坐标平均值）
     const nodes = data.loop.nodes;
     let cx = 0;
@@ -116,8 +153,11 @@ export class SpiritManager {
     cx /= nodes.length;
     cy /= nodes.length;
 
+    // 判定墨灵类型
+    const spiritType = SpiritManager.determineSpiritType(data, inkType, existingLoops || []);
+
     const now = performance.now() / 1000;
-    const spirit = new Spirit(cx, cy, inkType, now);
+    const spirit = new Spirit(cx, cy, spiritType, now);
     this._spirits.push(spirit);
 
     // 触发墨灵诞生事件
@@ -125,13 +165,131 @@ export class SpiritManager {
       spirit,
       x: cx,
       y: cy,
-      inkType,
+      inkType: spirit.inkType,
+      spiritType,
       index: this._spirits.length,
     });
 
     // 检查是否解锁金墨
     this._checkUnlockJin();
   }
+
+  // ──────────────────────────────────────────
+  //  墨灵类型判定算法
+  // ──────────────────────────────────────────
+
+  /**
+   * 根据墨色、回路形状判定墨灵类型
+   * 优先级从高到低：
+   * 1. 金墨+嵌套 → 墨龙（★★★★）
+   * 2. 金墨+周长>500px → 墨凤（★★★）
+   * 3. 金墨+兜底 → 墨凤（★★★）
+   * 4. 朱墨 → 墨雀（★★）
+   * 5. 青墨 → 墨龟（★★）
+   * 6. 玄墨+3节点 → 墨蝶（★★）
+   * 7. 玄墨+长宽比>3 → 墨蛇（★）
+   * 8. 默认 → 墨鱼（★）
+   *
+   * @param {{loop:{nodes:Array<{x:number,y:number}>}}} data - 回路检测事件数据
+   * @param {string} inkType - 当前墨色类型
+   * @param {Array<{nodes:Array<{x:number,y:number}>}>} existingLoops - 已有回路列表
+   * @returns {string} SPIRIT_TYPES枚举值
+   */
+  static determineSpiritType(data, inkType, existingLoops) {
+    const nodes = data.loop.nodes;
+
+    // ① 计算回路周长（相邻节点间距求和，含首尾闭合）
+    let perimeter = 0;
+    for (let i = 0; i < nodes.length; i++) {
+      const curr = nodes[i];
+      const next = nodes[(i + 1) % nodes.length];
+      const dx = next.x - curr.x;
+      const dy = next.y - curr.y;
+      perimeter += Math.sqrt(dx * dx + dy * dy);
+    }
+
+    // ② 计算AABB宽高比
+    let minX = Infinity, minY = Infinity;
+    let maxX = -Infinity, maxY = -Infinity;
+    for (const n of nodes) {
+      if (n.x < minX) minX = n.x;
+      if (n.y < minY) minY = n.y;
+      if (n.x > maxX) maxX = n.x;
+      if (n.y > maxY) maxY = n.y;
+    }
+    const w = Math.max(maxX - minX, 1); // 防止除零
+    const h = Math.max(maxY - minY, 1);
+    const aspectRatio = Math.max(w, h) / Math.min(w, h);
+
+    // ③ 节点数
+    const nodeCount = nodes.length;
+
+    // ④ 嵌套检测：新回路中心是否在已有回路内部
+    let isNested = false;
+    if (existingLoops.length > 0) {
+      // 计算新回路中心
+      let cx = 0, cy = 0;
+      for (const n of nodes) { cx += n.x; cy += n.y; }
+      cx /= nodes.length;
+      cy /= nodes.length;
+
+      // 检查中心是否在任一已有回路内
+      for (const loop of existingLoops) {
+        if (SpiritManager._pointInPolygon(cx, cy, loop.nodes)) {
+          isNested = true;
+          break;
+        }
+      }
+    }
+
+    // ⑤ 优先级判定
+    if (inkType === INK_TYPES.JIN && isNested) {
+      return SPIRIT_TYPES.MOLONG;   // 墨龙 ★★★★
+    }
+    if (inkType === INK_TYPES.JIN && perimeter > 500) {
+      return SPIRIT_TYPES.MOFENG;   // 墨凤 ★★★
+    }
+    if (inkType === INK_TYPES.JIN) {
+      return SPIRIT_TYPES.MOFENG;   // 金墨兜底 → 墨凤 ★★★
+    }
+    if (inkType === INK_TYPES.ZHU) {
+      return SPIRIT_TYPES.MOQUE;    // 墨雀 ★★
+    }
+    if (inkType === INK_TYPES.QING) {
+      return SPIRIT_TYPES.MOGUI;    // 墨龟 ★★
+    }
+    // 玄墨系列
+    if (nodeCount === 3) {
+      return SPIRIT_TYPES.MODIE;    // 墨蝶 ★★（三角形回路）
+    }
+    if (aspectRatio > 3) {
+      return SPIRIT_TYPES.MOSHE;    // 墨蛇 ★（长条形回路）
+    }
+    return SPIRIT_TYPES.MOYU;       // 墨鱼 ★（默认）
+  }
+
+  /**
+   * 射线法判断点是否在多边形内部
+   * @param {number} px - 点X坐标
+   * @param {number} py - 点Y坐标
+   * @param {Array<{x:number,y:number}>} polygon - 多边形顶点列表
+   * @returns {boolean} 点是否在多边形内部
+   */
+  static _pointInPolygon(px, py, polygon) {
+    let inside = false;
+    for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+      const xi = polygon[i].x, yi = polygon[i].y;
+      const xj = polygon[j].x, yj = polygon[j].y;
+      const intersect = ((yi > py) !== (yj > py))
+        && (px < (xj - xi) * (py - yi) / (yj - yi) + xi);
+      if (intersect) inside = !inside;
+    }
+    return inside;
+  }
+
+  // ──────────────────────────────────────────
+  //  行为状态机更新
+  // ──────────────────────────────────────────
 
   /**
    * 每帧更新所有墨灵的行为状态机
@@ -166,7 +324,6 @@ export class SpiritManager {
     if (elapsed >= this._cfg.bornDuration) {
       s.phase = 'idle';
     }
-    // born阶段位置不变，膨胀效果在render中通过scale实现
   }
 
   /**
@@ -175,11 +332,8 @@ export class SpiritManager {
    * @param {number} dt
    */
   _updateIdle(s, dt) {
-    // idle→wander 概率转换（每秒5%概率，按帧率换算）
-    // P(本帧转换) = 1 - (1 - chancePerSec)^dt
     const p = 1 - Math.pow(1 - this._cfg.idleToWanderChance, dt);
     if (Math.random() < p) {
-      // 进入漫游
       s.phase = 'wander';
       s.angle = Math.random() * Math.PI * 2;
       s.wanderTimer = 0;
@@ -189,15 +343,17 @@ export class SpiritManager {
 
   /**
    * wander阶段：从home向外缓慢移动，超时或超距后回到idle
+   * 使用每种墨灵的差异化行为参数
    * @param {Spirit} s
    * @param {number} dt
    */
   _updateWander(s, dt) {
     s.wanderTimer += dt;
 
-    // 向漫游方向移动
-    const dx = Math.cos(s.angle) * this._cfg.wanderSpeed * dt;
-    const dy = Math.sin(s.angle) * this._cfg.wanderSpeed * dt;
+    // 使用墨灵类型的差异化漫游速度
+    const beh = s.spiritConf.behavior;
+    const dx = Math.cos(s.angle) * beh.wanderSpeed * dt;
+    const dy = Math.sin(s.angle) * beh.wanderSpeed * dt;
     s.x += dx;
     s.y += dy;
 
@@ -206,19 +362,22 @@ export class SpiritManager {
       (s.x - s.homeX) ** 2 + (s.y - s.homeY) ** 2
     );
 
-    // 到达最大距离或超时 → 回到idle
-    if (distFromHome >= this._cfg.wanderMaxDist || s.wanderTimer >= s.wanderTotal) {
+    // 到达最大距离或超时 → 回到idle（使用墨灵类型的差异化最大距离）
+    if (distFromHome >= beh.wanderMaxDist || s.wanderTimer >= s.wanderTotal) {
       s.phase = 'idle';
-      // 回到home位置（瞬移，后续可加过渡动画）
       s.x = s.homeX;
       s.y = s.homeY;
     }
   }
 
+  // ──────────────────────────────────────────
+  //  渲染系统
+  // ──────────────────────────────────────────
+
   /**
    * 渲染所有墨灵
-   * 渲染顺序：先born动画的（底层），再idle/wander的
-   * 欢喜反应：弹跳缩放 + 发光闪烁
+   * 优先使用预加载的PNG图片渲染，无图片时使用代码绘制的fallback形状
+   * 每种墨灵有不同的浮动参数（floatAmp/floatFreq来自behavior配置）
    *
    * @param {CanvasRenderingContext2D} ctx
    * @param {number} globalTime - 全局时间（秒），用于呼吸动画
@@ -230,15 +389,15 @@ export class SpiritManager {
 
     for (const s of this._spirits) {
       const inkConf = INK_CONFIG[s.inkType] || INK_CONFIG[INK_TYPES.XUAN];
+      const beh = s.spiritConf.behavior;
       ctx.save();
 
-      // 计算墨灵渲染位置（加上idle浮动偏移）
+      // 计算墨灵渲染位置（使用墨灵类型的差异化浮动参数）
       let renderX = s.x;
       let renderY = s.y;
 
-      // idle和wander时都有微浮动
       if (s.phase === 'idle' || s.phase === 'wander') {
-        renderY += Math.sin(globalTime * cfg.floatFreq + s.breathPhase) * cfg.floatAmp;
+        renderY += Math.sin(globalTime * beh.floatFreq + s.breathPhase) * beh.floatAmp;
       }
 
       // 呼吸缩放（idle和wander时脉动）
@@ -250,9 +409,8 @@ export class SpiritManager {
       // born阶段：从0膨胀到1
       if (s.phase === 'born') {
         const bornProgress = Math.min(s.age / cfg.bornDuration, 1);
-        // 缓出曲线（easeOutBack效果，轻微过冲）
         scale = bornProgress * (2 - bornProgress) * 1.05;
-        scale = Math.min(scale, 1.1); // 过冲上限
+        scale = Math.min(scale, 1.1);
       }
 
       // 欢喜反应：叠加弹跳缩放
@@ -261,13 +419,10 @@ export class SpiritManager {
       if (s.reacting) {
         const reactElapsed = globalTime - s.reactStart;
         if (reactElapsed >= REACT_DURATION) {
-          // 反应结束，恢复
           s.reacting = false;
         } else {
           const progress = reactElapsed / REACT_DURATION;
-          // 弹跳缩放覆盖基础scale
           scale = this._reactScale(progress);
-          // 发光闪烁
           glowBlur = this._reactGlow(progress, cfg.glowBlur);
         }
       }
@@ -285,37 +440,161 @@ export class SpiritManager {
         ctx.globalAlpha = 0.9;
       }
 
-      // ① 外发光（欢喜反应时增强）
-      ctx.shadowColor = inkConf.glowColor;
-      ctx.shadowBlur = glowBlur;
-
-      // ② 主体圆形（墨色）
-      ctx.fillStyle = inkConf.color;
-      ctx.beginPath();
-      ctx.arc(0, 0, renderRadius, 0, Math.PI * 2);
-      ctx.fill();
-
-      // ③ 清除阴影，画中心高光
-      ctx.shadowBlur = 0;
-      ctx.shadowColor = 'transparent';
-
-      ctx.globalAlpha = (s.phase === 'born')
-        ? Math.min(s.age / cfg.bornDuration, 1) * 0.6
-        : 0.6;
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.arc(
-        -renderRadius * 0.15,
-        -renderRadius * 0.15,
-        Math.max(1, renderRadius * 0.3),
-        0,
-        Math.PI * 2
-      );
-      ctx.fill();
+      // 尝试图片渲染，失败则使用fallback
+      const img = this._images.get(s.spiritType);
+      if (img && img.complete && img.naturalWidth > 0) {
+        // 图片已加载 → 图片渲染
+        ctx.shadowColor = inkConf.glowColor;
+        ctx.shadowBlur = glowBlur;
+        ctx.drawImage(img, -renderRadius, -renderRadius, renderRadius * 2, renderRadius * 2);
+        ctx.shadowBlur = 0;
+        ctx.shadowColor = 'transparent';
+      } else {
+        // 无图片 → fallback形状绘制
+        this._drawFallback(ctx, renderRadius, s.spiritType, inkConf, glowBlur);
+      }
 
       ctx.restore();
     }
   }
+
+  /**
+   * 代码绘制fallback形状（无图片时使用）
+   * 每种墨灵有不同的形状特征：
+   * - 墨鱼：圆形（基础形态）
+   * - 墨蛇：横向椭圆（细长身形）
+   * - 墨蝶：菱形（翅膀展开）
+   * - 墨雀：圆形+两侧小三角（翅膀）
+   * - 墨龟：八边形（龟壳）
+   * - 墨凤：圆形+外环（凤冠光环）
+   * - 墨龙：圆形+双环（龙威）
+   *
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {number} r - 渲染半径
+   * @param {string} spiritType - 墨灵类型
+   * @param {Object} inkConf - 墨色视觉配置
+   * @param {number} glowBlur - 发光模糊半径
+   */
+  _drawFallback(ctx, r, spiritType, inkConf, glowBlur) {
+    // 外发光
+    ctx.shadowColor = inkConf.glowColor;
+    ctx.shadowBlur = glowBlur;
+    ctx.fillStyle = inkConf.color;
+
+    switch (spiritType) {
+      case SPIRIT_TYPES.MOSHE:
+        // 墨蛇：横向椭圆
+        ctx.beginPath();
+        ctx.ellipse(0, 0, r * 1.5, r * 0.7, 0, 0, Math.PI * 2);
+        ctx.fill();
+        break;
+
+      case SPIRIT_TYPES.MODIE:
+        // 墨蝶：菱形（翅膀展开）
+        ctx.beginPath();
+        ctx.moveTo(0, -r);
+        ctx.lineTo(r, 0);
+        ctx.lineTo(0, r);
+        ctx.lineTo(-r, 0);
+        ctx.closePath();
+        ctx.fill();
+        break;
+
+      case SPIRIT_TYPES.MOQUE:
+        // 墨雀：圆形主体 + 两侧小三角翅膀
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.8, 0, Math.PI * 2);
+        ctx.fill();
+        // 左翅
+        ctx.beginPath();
+        ctx.moveTo(-r * 0.6, 0);
+        ctx.lineTo(-r * 1.2, -r * 0.5);
+        ctx.lineTo(-r * 1.2, r * 0.3);
+        ctx.closePath();
+        ctx.fill();
+        // 右翅
+        ctx.beginPath();
+        ctx.moveTo(r * 0.6, 0);
+        ctx.lineTo(r * 1.2, -r * 0.5);
+        ctx.lineTo(r * 1.2, r * 0.3);
+        ctx.closePath();
+        ctx.fill();
+        break;
+
+      case SPIRIT_TYPES.MOGUI:
+        // 墨龟：八边形（龟壳）
+        ctx.beginPath();
+        for (let i = 0; i < 8; i++) {
+          const angle = (Math.PI * 2 / 8) * i - Math.PI / 8;
+          const px = Math.cos(angle) * r;
+          const py = Math.sin(angle) * r;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fill();
+        break;
+
+      case SPIRIT_TYPES.MOFENG:
+        // 墨凤：圆形 + 外环（凤冠光环）
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.fill();
+        // 外环
+        ctx.shadowBlur = 0;
+        ctx.strokeStyle = inkConf.glowColor;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 1.4, 0, Math.PI * 2);
+        ctx.stroke();
+        break;
+
+      case SPIRIT_TYPES.MOLONG:
+        // 墨龙：圆形 + 双环（龙威）
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.fill();
+        // 内环
+        ctx.shadowBlur = 0;
+        ctx.strokeStyle = inkConf.glowColor;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 1.25, 0, Math.PI * 2);
+        ctx.stroke();
+        // 外环
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 1.55, 0, Math.PI * 2);
+        ctx.stroke();
+        break;
+
+      default:
+        // 墨鱼（默认）：圆形
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.fill();
+        break;
+    }
+
+    // 清除阴影，画中心高光
+    ctx.shadowBlur = 0;
+    ctx.shadowColor = 'transparent';
+
+    ctx.globalAlpha *= 0.6;
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(
+      -r * 0.15,
+      -r * 0.15,
+      Math.max(1, r * 0.3),
+      0,
+      Math.PI * 2
+    );
+    ctx.fill();
+  }
+
+  // ──────────────────────────────────────────
+  //  统计查询
+  // ──────────────────────────────────────────
 
   /**
    * 获取墨灵总数
@@ -341,6 +620,40 @@ export class SpiritManager {
   }
 
   /**
+   * 获取各墨灵类型的数量分布
+   * 用于图鉴面板和统计数据
+   * @returns {{moyu:number, moshe:number, modie:number, moque:number, mogui:number, mofeng:number, molong:number}}
+   */
+  getSpiritTypeDistribution() {
+    const dist = {};
+    for (const type of Object.values(SPIRIT_TYPES)) {
+      dist[type] = 0;
+    }
+    for (const s of this._spirits) {
+      if (dist[s.spiritType] !== undefined) {
+        dist[s.spiritType]++;
+      }
+    }
+    return dist;
+  }
+
+  /**
+   * 获取已发现的墨灵类型列表
+   * @returns {string[]} 已发现的墨灵类型枚举值
+   */
+  getDiscoveredTypes() {
+    const types = new Set();
+    for (const s of this._spirits) {
+      types.add(s.spiritType);
+    }
+    return [...types];
+  }
+
+  // ──────────────────────────────────────────
+  //  金墨解锁
+  // ──────────────────────────────────────────
+
+  /**
    * 检查是否应该解锁金墨
    * 墨灵总数>=unlockJinCount时触发（只触发一次）
    */
@@ -354,6 +667,10 @@ export class SpiritManager {
     }
   }
 
+  // ──────────────────────────────────────────
+  //  点击检测 + 欢喜反应
+  // ──────────────────────────────────────────
+
   /**
    * 点击检测——判断坐标是否命中某个墨灵
    * 使用渲染位置（含浮动偏移）和放大碰撞半径
@@ -365,16 +682,14 @@ export class SpiritManager {
    */
   hitTest(x, y, globalTime) {
     const cfg = this._cfg;
-    // 从后往前检测（后渲染的在视觉上层，优先命中）
     for (let i = this._spirits.length - 1; i >= 0; i--) {
       const s = this._spirits[i];
-      // 计算渲染位置（与render方法一致）
+      const beh = s.spiritConf.behavior;
       let renderX = s.x;
       let renderY = s.y;
       if (s.phase === 'idle' || s.phase === 'wander') {
-        renderY += Math.sin(globalTime * cfg.floatFreq + s.breathPhase) * cfg.floatAmp;
+        renderY += Math.sin(globalTime * beh.floatFreq + s.breathPhase) * beh.floatAmp;
       }
-      // 碰撞半径放大1.5倍，让点击更容易命中
       const hitRadius = s.radius * 1.5;
       const dx = x - renderX;
       const dy = y - renderY;
@@ -406,15 +721,12 @@ export class SpiritManager {
    */
   _reactScale(progress) {
     if (progress < 0.25) {
-      // 0→0.25：1.0→1.3（快速放大）
       const t = progress / 0.25;
       return 1.0 + 0.3 * t;
     } else if (progress < 0.6) {
-      // 0.25→0.6：1.3→0.9（回弹缩小）
       const t = (progress - 0.25) / 0.35;
       return 1.3 - 0.4 * t;
     } else {
-      // 0.6→1.0：0.9→1.0（恢复）
       const t = (progress - 0.6) / 0.4;
       return 0.9 + 0.1 * t;
     }
@@ -422,13 +734,11 @@ export class SpiritManager {
 
   /**
    * 计算欢喜反应的发光强度（0.4秒完成）
-   * glowBlur从10→20→10
    * @param {number} progress - 0→1的进度
    * @param {number} baseBlur - 基础发光半径
    * @returns {number} 发光半径
    */
   _reactGlow(progress, baseBlur) {
-    // 正弦脉冲：中间最亮
     const pulse = Math.sin(progress * Math.PI);
     return baseBlur + 10 * pulse;
   }

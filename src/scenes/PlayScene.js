@@ -125,8 +125,8 @@ export class PlayScene extends Scene {
       // 为回路创建气流光点
       this._qiFlow.addLoop(data);
 
-      // 在回路中心诞生墨灵
-      this._spiritMgr.spawnSpirit(data, this._inkType);
+      // 在回路中心诞生墨灵（传入已有回路列表用于嵌套检测）
+      this._spiritMgr.spawnSpirit(data, this._inkType, this._loopDetector.getLoops());
 
       // 计算回路中心坐标（用于粒子爆发）
       const nodes = data.loop.nodes;
@@ -157,12 +157,14 @@ export class PlayScene extends Scene {
 
     // 监听图鉴按钮事件——写入统计到store，push GuideScene
     this._unsubGuide = eventBus.on(EVENTS.GUIDE_OPEN, () => {
-      // 写入统计到 store（含墨色分布，供 GuideScene 读取）
+      // 写入统计到 store（含墨色分布+墨灵类型分布，供 GuideScene 读取）
       store.setStats({
         spiritCount: this._spiritMgr.getSpiritCount(),
         strokeCount: this._strokeCount,
         loopCount: this._loopCount,
         inkDistribution: this._spiritMgr.getInkDistribution(),
+        spiritTypeDistribution: this._spiritMgr.getSpiritTypeDistribution(),
+        discoveredTypes: this._spiritMgr.getDiscoveredTypes(),
       });
       // 动态导入并 push GuideScene（PlayScene 暂停）
       import('./GuideScene.js').then(({ GuideScene }) => {
@@ -396,12 +398,14 @@ export class PlayScene extends Scene {
     if (this._transitioning) return;
     this._transitioning = true;
 
-    // 写入统计到 store（含墨色分布，供 EndScene/GuideScene 读取）
+    // 写入统计到 store（含墨色分布+墨灵类型分布，供 EndScene/GuideScene 读取）
     store.setStats({
       spiritCount: this._spiritMgr.getSpiritCount(),
       strokeCount: this._strokeCount,
       loopCount: this._loopCount,
       inkDistribution: this._spiritMgr.getInkDistribution(),
+      spiritTypeDistribution: this._spiritMgr.getSpiritTypeDistribution(),
+      discoveredTypes: this._spiritMgr.getDiscoveredTypes(),
     });
 
     // 触发事件
