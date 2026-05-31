@@ -122,6 +122,49 @@ export class ExchangeScene extends Scene {
     // 加减按钮区域
     this._minusBtnArea = null;
     this._plusBtnArea = null;
+
+    // ─── 同步触摸监听器（移动端键盘弹出关键） ───
+    // 移动端WebView要求在原始用户手势事件（touchstart/mousedown）的
+    // 同步调用栈内执行input.focus()，否则系统键盘不会弹出。
+    // InputManager的justPressed是延迟消费的（下一帧rAF），所以这里
+    // 需要额外的同步监听器，仅在ADDRESS状态下拦截字段点击并立即focus。
+    this._onRawTouchStart = (e) => {
+      if (this._state !== PAGE_STATE.ADDRESS) return;
+      if (!e.touches || e.touches.length === 0) return;
+      this._trySyncFocusField(e.touches[0].clientX, e.touches[0].clientY);
+    };
+    this.game.canvas.addEventListener('touchstart', this._onRawTouchStart, { passive: true });
+
+    this._onRawMouseDown = (e) => {
+      if (this._state !== PAGE_STATE.ADDRESS) return;
+      this._trySyncFocusField(e.clientX, e.clientY);
+    };
+    this.game.canvas.addEventListener('mousedown', this._onRawMouseDown);
+  }
+
+  /**
+   * 同步检测地址字段碰撞并立即focus隐藏input
+   * 在原始touchstart/mousedown事件内调用，坐标计算必须与_renderAddressForm一致
+   */
+  _trySyncFocusField(clientX, clientY) {
+    const rect = this.game.canvas.getBoundingClientRect();
+    const tx = clientX - rect.left;
+    const ty = clientY - rect.top;
+    const navH = LAYOUT.navHeight;
+    const fieldStartY = navH + 20 + 52;
+    const fieldGap = 56;
+    const fieldX = 28;
+    const fieldW = this.game.width - 56;
+    const fieldNames = ['name', 'phone', 'region', 'detail'];
+    for (let i = 0; i < fieldNames.length; i++) {
+      const fieldY = fieldStartY + i * fieldGap;
+      if (tx >= fieldX && tx <= fieldX + fieldW &&
+          ty >= fieldY && ty <= fieldY + LAYOUT.formFieldHeight) {
+        this._activeField = fieldNames[i];
+        this._focusInput(fieldNames[i]);
+        return;
+      }
+    }
   }
 
   exit() {
@@ -131,6 +174,15 @@ export class ExchangeScene extends Scene {
       this._hiddenInput.parentNode.removeChild(this._hiddenInput);
     }
     this._hiddenInput = null;
+    // 清理同步触摸监听器
+    if (this._onRawTouchStart) {
+      this.game.canvas.removeEventListener('touchstart', this._onRawTouchStart);
+      this._onRawTouchStart = null;
+    }
+    if (this._onRawMouseDown) {
+      this.game.canvas.removeEventListener('mousedown', this._onRawMouseDown);
+      this._onRawMouseDown = null;
+    }
   }
 
   // ──────────────────────────────────────────
@@ -272,18 +324,21 @@ export class ExchangeScene extends Scene {
     // 返回按钮（在地址表单中也可以返回详情）
     if (this._backBtnArea && this._hitTest(x, y, this._backBtnArea)) {
       this._state = PAGE_STATE.DETAIL;
+      this._blurInput();
       return;
     }
 
-    // 检查表单字段区域
+    // 检查表单字段区域（坐标必须与 _renderAddressForm 一致）
     const fieldNames = ['name', 'phone', 'region', 'detail'];
-    const formStartY = height * 0.22;
+    const navH = LAYOUT.navHeight;
+    const formStartY = navH + 20;
+    const fieldStartY = formStartY + 52;
     const fieldGap = 56;
     const fieldX = 28;
     const fieldW = width - 56;
 
     for (let i = 0; i < fieldNames.length; i++) {
-      const fieldY = formStartY + 30 + i * fieldGap;
+      const fieldY = fieldStartY + i * fieldGap;
       const fieldArea = { x: fieldX, y: fieldY, w: fieldW, h: LAYOUT.formFieldHeight };
       if (this._hitTest(x, y, fieldArea)) {
         this._activeField = fieldNames[i];
