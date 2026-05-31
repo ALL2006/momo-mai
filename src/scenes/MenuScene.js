@@ -593,6 +593,26 @@ export class MenuScene extends Scene {
           this.game.sceneManager.change(ZenScene);
         });
         break;
+      case 'match':
+        import('./MatchScene.js').then(({ MatchScene }) => {
+          this.game.sceneManager.change(MatchScene);
+        });
+        break;
+      case 'report':
+        import('./ReportScene.js').then(({ ReportScene }) => {
+          this.game.sceneManager.change(ReportScene);
+        });
+        break;
+      case 'fusion':
+        import('./FusionLabScene.js').then(({ FusionLabScene }) => {
+          this.game.sceneManager.change(FusionLabScene);
+        });
+        break;
+      case 'summon':
+        import('./SummonScene.js').then(({ SummonScene }) => {
+          this.game.sceneManager.change(SummonScene);
+        });
+        break;
       case 'free':
       default:
         import('./PlayScene.js').then(({ PlayScene }) => {

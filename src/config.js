@@ -503,6 +503,30 @@ export const config = {
         desc: '无拘无束，纯粹体验',
         icon: '☸',
       },
+      {
+        id: 'match',
+        name: '墨灵消消乐',
+        desc: '三消集灵，限时挑战',
+        icon: '✦',
+      },
+      {
+        id: 'report',
+        name: '墨脉日报',
+        desc: '修行数据，一目了然',
+        icon: '📊',
+      },
+      {
+        id: 'summon',
+        name: '祈灵仪式',
+        desc: '画符祈灵，召唤墨灵',
+        icon: '⊛',
+      },
+      {
+        id: 'fusion',
+        name: '融合实验室',
+        desc: '两灵相融，新灵诞生',
+        icon: '◈',
+      },
     ],
     /** 定纸修行模式参数 */
     fixed: {
@@ -541,6 +565,23 @@ export const config = {
     triggerDist: 22,
     /** 融合动画时长（秒） */
     animDuration: 0.6,
+  },
+
+  /** 墨灵召唤仪式参数 */
+  summon: {
+    /** 墨脉消耗 */
+    cost: 3,
+    /** 召唤动画时长（秒） */
+    animDuration: 3.0,
+    /** 稀有度概率表 */
+    probabilities: {
+      1: 0.50,  // ★
+      2: 0.30,  // ★★
+      3: 0.15,  // ★★★
+      4: 0.05,  // ★★★★
+    },
+    /** 保底阈值（连续N次未出★★★及以上，第N+1次保底★★★） */
+    pityThreshold: 5,
   },
 
   /** 兑换商城参数 */
