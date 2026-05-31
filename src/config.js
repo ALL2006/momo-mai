@@ -527,6 +527,12 @@ export const config = {
         desc: '两灵相融，新灵诞生',
         icon: '◈',
       },
+      {
+        id: 'paint',
+        name: '墨韵画坊',
+        desc: 'AI水墨，一幅一世界',
+        icon: '🖌',
+      },
     ],
     /** 定纸修行模式参数 */
     fixed: {

@@ -608,6 +608,11 @@ export class MenuScene extends Scene {
           this.game.sceneManager.change(FusionLabScene);
         });
         break;
+      case 'paint':
+        import('./PaintScene.js').then(({ PaintScene }) => {
+          this.game.sceneManager.change(PaintScene);
+        });
+        break;
       case 'summon':
         import('./SummonScene.js').then(({ SummonScene }) => {
           this.game.sceneManager.change(SummonScene);
