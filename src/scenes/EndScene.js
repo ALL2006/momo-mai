@@ -262,8 +262,7 @@ export class EndScene extends Scene {
 
     // 按钮点击检测（按钮出现后才允许交互）
     if (this._time >= TIMELINE.button && this.input.justPressed && !this._transitioning && this._alpha >= 0.8) {
-      // 兼容：优先检查新数组，fallback到旧的单一按钮
-      const areas = this._btnAreas || (this._btnArea ? [this._btnArea] : []);
+      const areas = this._btnAreas || [];
       for (const area of areas) {
         if (this._hitTest(this.input.x, this.input.y, area)) {
           this._transitioning = true;
@@ -274,11 +273,19 @@ export class EndScene extends Scene {
           }
 
           store.resetRun();
-          // 跳回模式选择面板
-          store.set('skipToModeSelect', true);
-          import('./MenuScene.js').then(({ MenuScene }) => {
-            this.game.sceneManager.change(MenuScene);
-          });
+
+          if (area.action === 'replay') {
+            // 再来一局：直接进入PlayScene
+            import('./PlayScene.js').then(({ PlayScene }) => {
+              this.game.sceneManager.change(PlayScene);
+            });
+          } else {
+            // 返回模式选择
+            store.set('skipToModeSelect', true);
+            import('./MenuScene.js').then(({ MenuScene }) => {
+              this.game.sceneManager.change(MenuScene);
+            });
+          }
           break;
         }
       }
