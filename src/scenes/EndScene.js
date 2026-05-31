@@ -394,64 +394,77 @@ export class EndScene extends Scene {
 
     // ─── 3. 评级动画 ───
     if (t >= TIMELINE.rating) {
-      this._renderRatingAnim(ctx, width, height, cfg);
+      try { this._renderRatingAnim(ctx, width, height, cfg); }
+      catch (e) { console.error('[EndScene] 评级动画渲染失败:', e); }
     }
 
     // ─── 4. 分数 + 叙事标题 ───
     if (t >= TIMELINE.scoreReveal) {
-      this._renderScoreAndTitle(ctx, width, height, cfg);
+      try { this._renderScoreAndTitle(ctx, width, height, cfg); }
+      catch (e) { console.error('[EndScene] 分数标题渲染失败:', e); }
     }
 
     // ─── 5. 墨脉长卷 ───
     if (t >= TIMELINE.scrollReveal && this._inkScroll._segments.length > 0) {
-      this._renderInkScroll(ctx, width, height, cfg);
-      // 同步长卷中的墨灵图标交互区域
-      this._scrollSpiritAreas = this._inkScroll.getSpiritIconAreas() || [];
+      try {
+        this._renderInkScroll(ctx, width, height, cfg);
+        // 同步长卷中的墨灵图标交互区域
+        this._scrollSpiritAreas = this._inkScroll.getSpiritIconAreas() || [];
+      } catch (e) { console.error('[EndScene] 墨脉长卷渲染失败:', e); }
     }
 
     // ─── 6. 墨灵合影 ───
     if (t >= TIMELINE.paintingSlide) {
-      this._renderSpiritLineup(ctx, width, height, cfg);
+      try { this._renderSpiritLineup(ctx, width, height, cfg); }
+      catch (e) { console.error('[EndScene] 墨灵合影渲染失败:', e); }
     }
 
     // ─── 7. 统计数据 ───
     if (t >= TIMELINE.statsStart) {
-      this._renderStats(ctx, width, height, cfg);
+      try { this._renderStats(ctx, width, height, cfg); }
+      catch (e) { console.error('[EndScene] 统计数据渲染失败:', e); }
     }
 
     // ─── 8. 里程碑成就 ───
-    if (t >= TIMELINE.milestones && this._newMilestones.length > 0) {
-      this._renderMilestones(ctx, width, height, cfg);
+    if (t >= TIMELINE.milestones && this._newMilestones && this._newMilestones.length > 0) {
+      try { this._renderMilestones(ctx, width, height, cfg); }
+      catch (e) { console.error('[EndScene] 里程碑渲染失败:', e); }
     }
 
     // ─── 9. 成就徽章 ───
-    if (t >= TIMELINE.achievements && this._achievements.length > 0) {
-      this._renderAchievements(ctx, width, height, cfg);
+    if (t >= TIMELINE.achievements && this._achievements && this._achievements.length > 0) {
+      try { this._renderAchievements(ctx, width, height, cfg); }
+      catch (e) { console.error('[EndScene] 成就徽章渲染失败:', e); }
     }
 
     // ─── 10. 境界提升提示（跨局叙事） ───
     if (t >= TIMELINE.realmUp && this._realmUpResult && this._realmUpResult.realmUp) {
-      this._renderRealmUp(ctx, width, height, cfg);
+      try { this._renderRealmUp(ctx, width, height, cfg); }
+      catch (e) { console.error('[EndScene] 境界提升渲染失败:', e); }
     }
 
     // ─── 11. 存档确认卡片（替代旧的自动保存提示） ───
     if (t >= TIMELINE.saveConfirm && this._saveConfirmed) {
-      this._renderSaveConfirm(ctx, width, height, cfg);
+      try { this._renderSaveConfirm(ctx, width, height, cfg); }
+      catch (e) { console.error('[EndScene] 存档确认渲染失败:', e); }
     }
 
     // ─── 11.5 持久化成就弹窗 ───
     if (t >= TIMELINE.persistentAch && this._newPersistentAchievements && this._newPersistentAchievements.length > 0) {
-      this._renderPersistentAchPopup(ctx, width, height, cfg);
+      try { this._renderPersistentAchPopup(ctx, width, height, cfg); }
+      catch (e) { console.error('[EndScene] 持久化成就弹窗渲染失败:', e); }
     }
 
     // ─── 12. 「再画一幅」按钮 ───
     if (t >= TIMELINE.button) {
-      this._renderReplayButton(ctx, width, height, cfg);
+      try { this._renderReplayButton(ctx, width, height, cfg); }
+      catch (e) { console.error('[EndScene] 按钮渲染失败:', e); }
     }
 
     // ─── 13. 墨灵放大弹窗 ───
     if (this._enlargedSpirit) {
-      this._renderEnlargedSpirit(ctx, width, height);
+      try { this._renderEnlargedSpirit(ctx, width, height); }
+      catch (e) { console.error('[EndScene] 墨灵放大弹窗渲染失败:', e); }
     }
 
     ctx.restore();
@@ -726,13 +739,13 @@ export class EndScene extends Scene {
       ctx.save();
       ctx.globalAlpha = this._alpha * revealAlpha;
 
-      // 半透明卡片背景
+      // 半透明卡片背景（深色底，确保在长卷宣纸底色上也可见）
       const cardW = width * 0.55;
       const cardH = 28;
       const cardX = (width - cardW) / 2 + slideX;
       const cardY = baseY - cardH / 2;
 
-      ctx.fillStyle = 'rgba(245,240,232,0.04)';
+      ctx.fillStyle = 'rgba(26,26,26,0.45)';
       this._roundRect(ctx, cardX, cardY, cardW, cardH, 8);
       ctx.fill();
 

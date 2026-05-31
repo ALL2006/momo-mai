@@ -432,7 +432,46 @@ export class MenuScene extends Scene {
       return;
     }
 
-    // ─── 点击事件（开场序列完成后） ───
+    // ─── 模式面板交互（独立于 justPressed 门控，支持完整触摸生命周期） ───
+    if (this._showModeSelect && this._time >= INTRO.tapStart && !this._transitioning && !this._converging) {
+      if (this.input.justPressed) {
+        // 记录触摸起点，用于区分点击/拖拽
+        this._modePanelTouchStartX = this.input.x;
+        this._modePanelTouchStartY = this.input.y;
+        this._modePanelLastTouchY = this.input.y;
+        this._modePanelDragging = false;
+        // 检测按压中的卡片（视觉反馈用）
+        this._pressedCardIndex = this._hitTestModeCard(this.input.x, this.input.y);
+      }
+      if (this.input.isDown) {
+        const dx = this.input.x - this._modePanelTouchStartX;
+        const dy = this.input.y - this._modePanelTouchStartY;
+        if (!this._modePanelDragging && (Math.abs(dy) > CARD_LAYOUT.dragThreshold || Math.abs(dx) > CARD_LAYOUT.dragThreshold)) {
+          this._modePanelDragging = true;
+          this._pressedCardIndex = -1; // 拖拽时取消按压态
+        }
+        if (this._modePanelDragging) {
+          const scrollDelta = this.input.y - this._modePanelLastTouchY;
+          this._modePanelScrollY += scrollDelta;
+          this._modePanelVelocity = scrollDelta / dt; // 记录速度用于惯性
+          this._modePanelLastTouchY = this.input.y;
+          this._clampModePanelScroll();
+        }
+      }
+      if (this.input.justReleased) {
+        if (!this._modePanelDragging) {
+          // 短距离 = 点击，处理选择逻辑
+          this._handleModePanelTap(this.input.x, this.input.y);
+        }
+        this._modePanelDragging = false;
+        this._pressedCardIndex = -1;
+      }
+      // 消费输入，不穿透到下层
+      this._totalScroll.update(dt);
+      return;
+    }
+
+    // ─── 点击事件（开场序列完成后，非模式面板状态） ───
     if (this._time >= INTRO.tapStart && this.input.justPressed && !this._transitioning && !this._converging) {
       // 先检查是否点击了画卷档案按钮
       if (this._archiveBtnArea && this._hitTest(this.input.x, this.input.y, this._archiveBtnArea)) {
@@ -455,44 +494,8 @@ export class MenuScene extends Scene {
       } else if (this._showProloguePrompt) {
         // 序章提示面板：点击任意处进入序章
         this._startPrologue();
-      } else if (this._showModeSelect) {
-        // ─── 模式面板交互：支持滚动 + 双步确认 ───
-        if (this.input.justPressed) {
-          // 记录触摸起点，用于区分点击/拖拽
-          this._modePanelTouchStartX = this.input.x;
-          this._modePanelTouchStartY = this.input.y;
-          this._modePanelLastTouchY = this.input.y;
-          this._modePanelDragging = false;
-          // 检测按压中的卡片（视觉反馈用）
-          this._pressedCardIndex = this._hitTestModeCard(this.input.x, this.input.y);
-        }
-        if (this.input.isDown) {
-          const dx = this.input.x - this._modePanelTouchStartX;
-          const dy = this.input.y - this._modePanelTouchStartY;
-          if (!this._modePanelDragging && (Math.abs(dy) > CARD_LAYOUT.dragThreshold || Math.abs(dx) > CARD_LAYOUT.dragThreshold)) {
-            this._modePanelDragging = true;
-            this._pressedCardIndex = -1; // 拖拽时取消按压态
-          }
-          if (this._modePanelDragging) {
-            const scrollDelta = this.input.y - this._modePanelLastTouchY;
-            this._modePanelScrollY += scrollDelta;
-            this._modePanelVelocity = scrollDelta / dt; // 记录速度用于惯性
-            this._modePanelLastTouchY = this.input.y;
-            this._clampModePanelScroll();
-          }
-        }
-        if (this.input.justReleased) {
-          if (!this._modePanelDragging) {
-            // 短距离 = 点击，处理选择逻辑
-            this._handleModePanelTap(this.input.x, this.input.y);
-          }
-          this._modePanelDragging = false;
-          this._pressedCardIndex = -1;
-        }
-        // 消费输入，不穿透到下层
-        return;
       } else {
-        // 第一次点击
+        // 第一次点击：打开模式选择面板
         const gamesPlayed = store.get('narrative.gamesPlayed') || 0;
         const prologueCompleted = store.get('prologueCompleted') || false;
         if (gamesPlayed === 0 && !prologueCompleted) {
@@ -714,59 +717,30 @@ export class MenuScene extends Scene {
 
     const mode = this._selectedMode || 'free';
 
-    switch (mode) {
-      case 'prologue':
-        import('./PrologueScene.js').then(({ PrologueScene }) => {
-          this.game.sceneManager.change(PrologueScene);
-        });
-        break;
-      case 'fixed':
-        import('./FixedPlayScene.js').then(({ FixedPlayScene }) => {
-          this.game.sceneManager.change(FixedPlayScene);
-        });
-        break;
-      case 'challenge':
-        import('./ChallengeScene.js').then(({ ChallengeScene }) => {
-          this.game.sceneManager.change(ChallengeScene);
-        });
-        break;
-      case 'zen':
-        import('./ZenScene.js').then(({ ZenScene }) => {
-          this.game.sceneManager.change(ZenScene);
-        });
-        break;
-      case 'match':
-        import('./MatchScene.js').then(({ MatchScene }) => {
-          this.game.sceneManager.change(MatchScene);
-        });
-        break;
-      case 'report':
-        import('./ReportScene.js').then(({ ReportScene }) => {
-          this.game.sceneManager.change(ReportScene);
-        });
-        break;
-      case 'fusion':
-        import('./FusionLabScene.js').then(({ FusionLabScene }) => {
-          this.game.sceneManager.change(FusionLabScene);
-        });
-        break;
-      case 'paint':
-        import('./PaintScene.js').then(({ PaintScene }) => {
-          this.game.sceneManager.change(PaintScene);
-        });
-        break;
-      case 'summon':
-        import('./SummonScene.js').then(({ SummonScene }) => {
-          this.game.sceneManager.change(SummonScene);
-        });
-        break;
-      case 'free':
-      default:
-        import('./PlayScene.js').then(({ PlayScene }) => {
-          this.game.sceneManager.change(PlayScene);
-        });
-        break;
-    }
+    const sceneMap = {
+      prologue: () => import('./PrologueScene.js'),
+      fixed: () => import('./FixedPlayScene.js'),
+      challenge: () => import('./ChallengeScene.js'),
+      zen: () => import('./ZenScene.js'),
+      match: () => import('./MatchScene.js'),
+      report: () => import('./ReportScene.js'),
+      fusion: () => import('./FusionLabScene.js'),
+      paint: () => import('./PaintScene.js'),
+      summon: () => import('./SummonScene.js'),
+      free: () => import('./PlayScene.js'),
+    };
+
+    const loader = sceneMap[mode] || sceneMap.free;
+    loader()
+      .then(mod => {
+        const SceneClass = Object.values(mod)[0];
+        if (!SceneClass) throw new Error(`切换到 ${mode} 失败：模块无导出`);
+        this.game.sceneManager.change(SceneClass);
+      })
+      .catch(err => {
+        console.error(`[MenuScene] 切换到 ${mode} 失败:`, err);
+        this._transitioning = false;
+      });
   }
 
   render(ctx) {

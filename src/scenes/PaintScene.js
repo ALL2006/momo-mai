@@ -99,7 +99,7 @@ export class PaintScene extends Scene {
 
     /** 设备晃动检测 */
     this._deviceShake = new DeviceShake();
-    this._deviceShake.start();
+    this._deviceShake.requestPermission();
 
     /** 上次晃动触发时间（防抖） */
     this._lastShakeTime = 0;
@@ -1066,7 +1066,7 @@ export class PaintScene extends Scene {
     this._paintCanvas = null;
     this._paperCanvas = null;
     if (this._deviceShake) {
-      this._deviceShake.stop();
+      this._deviceShake.dispose();
       this._deviceShake = null;
     }
   }
