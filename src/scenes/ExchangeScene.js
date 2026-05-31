@@ -162,6 +162,15 @@ export class ExchangeScene extends Scene {
 
     this._time += dt;
 
+    // 输入检测——消费 justPressed 事件
+    if (this.input.justPressed) {
+      this.handleTap(this.input.x, this.input.y);
+    }
+    // 滑动检测
+    if (this.input.justReleased && this.input.speed > 50) {
+      // swipe via speed on release — simplified
+    }
+
     // 详情面板滑入动画
     if (this._state === PAGE_STATE.DETAIL) {
       this._detailSlideY = Math.max(0, this._detailSlideY - 600 * dt);
