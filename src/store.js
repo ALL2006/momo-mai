@@ -75,6 +75,12 @@ const defaultState = {
     achievementLog: [],
     /** 每种墨灵的累计数量 { moyu: 15, moshe: 2, ... } */
     perSpiritCounts: {},
+    /** 已兑换消耗的墨灵总数（避免重复兑换） */
+    exchangedSpiritCount: 0,
+    /** 墨脉余额（中间货币，10墨灵=1墨脉） */
+    momaiBalance: 0,
+    /** 兑换订单记录 [{id, itemId, price, orderInfo, timestamp}] */
+    exchangeOrders: [],
   },
   /** 长卷数据——每局操作的可视化记录 */
   scrollData: {
@@ -514,6 +520,99 @@ class Store {
   }
 
   // ──────────────────────────────────────────
+  //  墨脉兑换系统
+  // ──────────────────────────────────────────
+
+  /**
+   * 获取可用墨灵数（总量 - 已兑换消耗量）
+   * @returns {number}
+   */
+  getAvailableSpiritCount() {
+    const total = this._state.narrative.totalSpiritCount || 0;
+    const exchanged = this._state.narrative.exchangedSpiritCount || 0;
+    return Math.max(0, total - exchanged);
+  }
+
+  /**
+   * 获取墨脉余额
+   * @returns {number}
+   */
+  getMomaiBalance() {
+    return this._state.narrative.momaiBalance || 0;
+  }
+
+  /**
+   * 墨灵兑换墨脉
+   * @param {number} spiritCount - 要兑换的墨灵数量（必须是rate的整数倍）
+   * @returns {{ success: boolean, momaiGained: number, message: string }}
+   */
+  exchangeSpiritToMomai(spiritCount) {
+    const rate = config.exchange.spiritToMomaiRate;
+    const minExchange = config.exchange.minExchange;
+
+    if (spiritCount < minExchange) {
+      return { success: false, momaiGained: 0, message: `最少兑换${minExchange}墨灵` };
+    }
+    if (spiritCount % rate !== 0) {
+      return { success: false, momaiGained: 0, message: `请兑换${rate}的整数倍` };
+    }
+
+    const available = this.getAvailableSpiritCount();
+    if (spiritCount > available) {
+      return { success: false, momaiGained: 0, message: '墨灵不足' };
+    }
+
+    const momaiGained = spiritCount / rate;
+    this._state.narrative.exchangedSpiritCount = (this._state.narrative.exchangedSpiritCount || 0) + spiritCount;
+    this._state.narrative.momaiBalance = (this._state.narrative.momaiBalance || 0) + momaiGained;
+    this._save();
+
+    return { success: true, momaiGained, message: `成功兑换${momaiGained}墨脉` };
+  }
+
+  /**
+   * 用墨脉兑换商品
+   * @param {string} itemId - 商品ID
+   * @param {string} itemName - 商品名称
+   * @param {number} price - 商品价格（墨脉）
+   * @param {object} orderInfo - 订单信息（收货地址等）
+   * @returns {{ success: boolean, message: string }}
+   */
+  exchangeItem(itemId, itemName, price, orderInfo) {
+    const balance = this._state.narrative.momaiBalance || 0;
+    if (price > balance) {
+      return { success: false, message: '墨脉不足' };
+    }
+
+    // 扣除余额
+    this._state.narrative.momaiBalance = balance - price;
+
+    // 记录订单
+    if (!this._state.narrative.exchangeOrders) {
+      this._state.narrative.exchangeOrders = [];
+    }
+    this._state.narrative.exchangeOrders.push({
+      id: 'order_' + Date.now(),
+      itemId,
+      itemName,
+      price,
+      orderInfo,
+      timestamp: Date.now(),
+    });
+
+    this._save();
+    return { success: true, message: '兑换成功' };
+  }
+
+  /**
+   * 获取所有兑换订单
+   * @returns {array}
+   */
+  getExchangeOrders() {
+    return this._state.narrative.exchangeOrders || [];
+  }
+
+  // ──────────────────────────────────────────
   //  存档系统
   // ──────────────────────────────────────────
 
@@ -783,6 +882,16 @@ class Store {
       }
       if (this._state.activeSaveId === undefined) {
         this._state.activeSaveId = null;
+      }
+      // 墨脉兑换系统兼容旧存档
+      if (this._state.narrative.exchangedSpiritCount === undefined) {
+        this._state.narrative.exchangedSpiritCount = 0;
+      }
+      if (this._state.narrative.momaiBalance === undefined) {
+        this._state.narrative.momaiBalance = 0;
+      }
+      if (!this._state.narrative.exchangeOrders) {
+        this._state.narrative.exchangeOrders = [];
       }
     }
   }

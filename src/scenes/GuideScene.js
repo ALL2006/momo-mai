@@ -102,6 +102,14 @@ export class GuideScene extends Scene {
     this._touchStartY = null;
     this._scrollStartY = 0;
     this._isTouching = false;
+    /** 成就行碰撞区域（用于点击放大查看） */
+    this._achAreas = [];
+    /** 当前放大的成就（null=未放大） */
+    this._enlargedAch = null;
+    /** 放大成就动画时间 */
+    this._enlargedAchTime = 0;
+    /** 放大成就淡入进度 */
+    this._enlargedAchAlpha = 0;
     this._preloadAchievementImages();
 
     // ─── 美化背景图片 ───
@@ -162,6 +170,19 @@ export class GuideScene extends Scene {
       return; // 放大时消费所有输入，不穿透
     }
 
+    // 成就放大状态动画
+    if (this._enlargedAch) {
+      this._enlargedAchTime += dt;
+      this._enlargedAchAlpha = Math.min(this._enlargedAchAlpha + dt * 4, 1);
+
+      // 点击任意处关闭放大
+      if (this.input.justPressed && this._enlargedAchAlpha > 0.3) {
+        this._enlargedAch = null;
+        return;
+      }
+      return;
+    }
+
     // 触摸滚动处理（成就Tab）
     if (this._currentTab === 'achievement' && this._achContentHeight > 0) {
       if (this.input.justPressed) {
@@ -175,7 +196,7 @@ export class GuideScene extends Scene {
         // 限制滚动范围
         const p = this._getPanelLayout();
         if (p) {
-          const viewH = p.ph - 120; // 减去header+tab+button区域
+          const viewH = p.ph - 130; // 减去header+tab+button区域，多留底部空间
           const maxScroll = Math.max(0, this._achContentHeight - viewH);
           this._achScrollY = Math.max(-maxScroll, Math.min(0, this._achScrollY));
         }
@@ -209,6 +230,15 @@ export class GuideScene extends Scene {
 
       // 成就Tab不处理墨灵点击
       if (this._currentTab === 'achievement') {
+        // 检测成就行点击放大
+        for (const area of this._achAreas) {
+          if (this._hitTest(this.input.x, this.input.y, area)) {
+            this._enlargedAch = area.ach;
+            this._enlargedAchTime = 0;
+            this._enlargedAchAlpha = 0;
+            return;
+          }
+        }
         // 点击面板外区域关闭
         const p = this._getPanelLayout();
         if (p) {
@@ -341,6 +371,11 @@ export class GuideScene extends Scene {
     if (this._enlargedSpirit) {
       this._renderEnlarged(ctx, width, height);
     }
+
+    // 8. 成就放大查看弹窗
+    if (this._enlargedAch) {
+      this._renderEnlargedAch(ctx, width, height);
+    }
   }
 
   /**
@@ -353,9 +388,13 @@ export class GuideScene extends Scene {
     const gap = 8;
     const startX = panelX + (panelW - tabW * 2 - gap) / 2;
 
+    // 成就完成度统计
+    const achStats = store.getAchievementStats();
+    const achLabel = `成就 ${achStats.unlocked}/${achStats.total}`;
+
     const tabs = [
       { key: 'guide', label: '墨灵图鉴' },
-      { key: 'achievement', label: '成就' },
+      { key: 'achievement', label: achLabel },
     ];
 
     this._tabAreas = [];
@@ -549,12 +588,8 @@ export class GuideScene extends Scene {
     const unlockedIds = new Set(achLog.map(a => a.id));
     const stats = store.getAchievementStats();
 
-    // 右上角进度
-    ctx.fillStyle = 'rgba(255,215,0,0.5)';
-    ctx.font = '12px serif';
-    ctx.textAlign = 'right';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(`${stats.unlocked}/${stats.total}`, panelX + panelW - 16, panelY + 66);
+    // ─── 成就完成度显示在"成就"Tab标签旁（黄色框内） ───
+    // 注：这部分在 _renderTabs 中渲染
 
     // 分类定义
     const categories = [
@@ -565,9 +600,9 @@ export class GuideScene extends Scene {
       { key: 'journey', label: '征程', emoji: '▸' },
     ];
 
-    // 滚动区域裁剪
+    // 滚动区域裁剪（加大底部空间，避免截断）
     const contentTop = panelY + 86;
-    const contentBottom = panelY + panelH - 60;
+    const contentBottom = panelY + panelH - 65;  // 从60改为65，多留空间
     const contentH = contentBottom - contentTop;
 
     ctx.save();
@@ -578,11 +613,17 @@ export class GuideScene extends Scene {
     // 滚动偏移
     const scrollY = this._achScrollY;
 
+    // 清空并重建成就行碰撞区域
+    this._achAreas = [];
+
     // 计算内容总高度
     let currentY = contentTop + scrollY;
     const iconSize = 28;
     const itemH = 46;
     const catHeaderH = 28;
+
+    // 底部额外添加间距，防止最后几项被截断
+    const extraPadding = 20;
 
     for (const cat of categories) {
       const catAchievements = ACHIEVEMENTS.filter(a => a.category === cat.key);
@@ -612,6 +653,15 @@ export class GuideScene extends Scene {
       for (const ach of catAchievements) {
         const isUnlocked = unlockedIds.has(ach.id);
         const itemY = currentY;
+
+        // 碰撞区域（用于点击放大查看）
+        this._achAreas.push({
+          x: panelX + 16,
+          y: itemY,
+          w: panelW - 32,
+          h: itemH,
+          ach: ach,
+        });
 
         // 只渲染可见区域内的项
         if (itemY + itemH > contentTop - 10 && itemY < contentBottom + 10) {
@@ -645,12 +695,11 @@ export class GuideScene extends Scene {
             ctx.font = '11px serif';
             ctx.fillText(ach.desc, iconX + iconSize + 12, itemCY + 10);
           } else {
-            // ── 未解锁 ──
+            // ── 未解锁：显示暗色成就名 ──
             // 半透明灰色图标
             ctx.save();
             ctx.globalAlpha = 0.3;
             if (img && img.complete && img.naturalWidth > 0) {
-              // 灰度化：通过叠加黑色半透明实现
               ctx.drawImage(img, iconX, itemCY - iconSize / 2, iconSize, iconSize);
               ctx.fillStyle = 'rgba(30,28,25,0.5)';
               ctx.fillRect(iconX, itemCY - iconSize / 2, iconSize, iconSize);
@@ -662,12 +711,12 @@ export class GuideScene extends Scene {
             }
             ctx.restore();
 
-            // 名称（灰色 "???"）
-            ctx.fillStyle = 'rgba(245,240,232,0.3)';
+            // 名称（暗色显示真实成就名，而不是???）
+            ctx.fillStyle = 'rgba(245,240,232,0.25)';
             ctx.font = '14px serif';
             ctx.textAlign = 'left';
             ctx.textBaseline = 'middle';
-            ctx.fillText('???', iconX + iconSize + 12, itemCY - 8);
+            ctx.fillText(ach.name, iconX + iconSize + 12, itemCY - 8);
 
             // 描述（暗灰色提示）
             ctx.fillStyle = 'rgba(245,240,232,0.2)';
@@ -679,6 +728,9 @@ export class GuideScene extends Scene {
         currentY += itemH;
       }
     }
+
+    // 底部额外间距
+    currentY += extraPadding;
 
     // 记录内容总高度（用于滚动范围计算）
     this._achContentHeight = currentY - contentTop - scrollY;
@@ -862,6 +914,88 @@ export class GuideScene extends Scene {
     ctx.lineTo(x, y + r);
     ctx.arcTo(x, y, x + r, y, r);
     ctx.closePath();
+  }
+
+  /**
+   * 渲染成就放大查看弹窗——大图标 + 名称 + 描述
+   */
+  _renderEnlargedAch(ctx, width, height) {
+    const ach = this._enlargedAch;
+    if (!ach) return;
+
+    const t = this._enlargedAchTime;
+    const alpha = this._enlargedAchAlpha;
+
+    // 半透明遮罩
+    ctx.save();
+    ctx.globalAlpha = alpha * 0.7;
+    ctx.fillStyle = 'rgba(0,0,0,0.5)';
+    ctx.fillRect(0, 0, width, height);
+    ctx.restore();
+
+    // 弹窗卡片
+    const cardW = width * 0.7;
+    const cardH = height * 0.38;
+    const cardX = (width - cardW) / 2;
+    const cardY = (height - cardH) / 2;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+
+    // 卡片背景
+    ctx.fillStyle = 'rgba(30,28,25,0.92)';
+    this._roundRect(ctx, cardX, cardY, cardW, cardH, 16);
+    ctx.fill();
+
+    // 金色边框
+    ctx.strokeStyle = 'rgba(255,215,0,0.4)';
+    ctx.lineWidth = 2;
+    this._roundRect(ctx, cardX, cardY, cardW, cardH, 16);
+    ctx.stroke();
+
+    // 中心光晕
+    const glowCX = width / 2;
+    const glowCY = cardY + cardH * 0.35;
+    const glowR = cardW * 0.25;
+    const glowGrad = ctx.createRadialGradient(glowCX, glowCY, 0, glowCX, glowCY, glowR);
+    glowGrad.addColorStop(0, 'rgba(255,215,0,0.12)');
+    glowGrad.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = glowGrad;
+    ctx.beginPath();
+    ctx.arc(glowCX, glowCY, glowR, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 大图标
+    const bigSize = Math.min(cardW * 0.25, cardH * 0.3);
+    const img = this._achImages[ach.id];
+    if (img && img.complete && img.naturalWidth > 0) {
+      ctx.drawImage(img, glowCX - bigSize, glowCY - bigSize, bigSize * 2, bigSize * 2);
+    } else {
+      ctx.fillStyle = 'rgba(255,215,0,0.3)';
+      ctx.beginPath();
+      ctx.arc(glowCX, glowCY, bigSize * 0.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 名称
+    ctx.fillStyle = 'rgba(255,215,0,0.9)';
+    ctx.font = 'bold 18px serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(ach.name, width / 2, cardY + cardH * 0.65);
+
+    // 描述
+    ctx.fillStyle = 'rgba(245,240,232,0.65)';
+    ctx.font = '13px serif';
+    ctx.fillText(ach.desc, width / 2, cardY + cardH * 0.76);
+
+    // 底部提示
+    const hintAlpha = 0.3 + Math.sin(this._time * 2) * 0.15;
+    ctx.fillStyle = `rgba(245,240,232,${hintAlpha})`;
+    ctx.font = '11px serif';
+    ctx.fillText('点击任意处关闭', width / 2, cardY + cardH - 16);
+
+    ctx.restore();
   }
 
   exit() {

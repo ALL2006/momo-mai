@@ -43,12 +43,12 @@ export class FinishButton {
   }
 
   /**
-   * 计算按钮圆心位置——墨量条下方
+   * 计算按钮圆心位置——墨量条下方，贴左
    */
   _layout() {
     const cfg = this._cfg;
     const inkCfg = config.inkMeter;
-    this._cx = cfg.margin + cfg.radius;
+    this._cx = cfg.margin + cfg.radius;  // 贴近左边
     // 定位在墨量条底部 + 间距
     this._cy = inkCfg.barY + inkCfg.barHeight + 8 + cfg.radius;
   }

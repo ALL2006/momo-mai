@@ -84,6 +84,32 @@ export class PrologueScene extends Scene {
     /** 返回按钮区域 */
     this._backBtnArea = null;
 
+    // ─── 返回按钮图片（btn-back.png + 透明化） ───
+    this._backBtnImgReady = false;
+    this._backBtnImg = new Image();
+    this._backBtnImg.onload = () => {
+      const c = document.createElement('canvas');
+      c.width = this._backBtnImg.naturalWidth;
+      c.height = this._backBtnImg.naturalHeight;
+      const cctx = c.getContext('2d');
+      cctx.drawImage(this._backBtnImg, 0, 0);
+      const imageData = cctx.getImageData(0, 0, c.width, c.height);
+      const data = imageData.data;
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i] > 230 && data[i + 1] > 230 && data[i + 2] > 230) {
+          data[i + 3] = 0;
+        }
+      }
+      cctx.putImageData(imageData, 0, 0);
+      const transparentImg = new Image();
+      transparentImg.onload = () => {
+        this._backBtnImg = transparentImg;
+        this._backBtnImgReady = true;
+      };
+      transparentImg.src = c.toDataURL('image/png');
+    };
+    this._backBtnImg.src = './assets/images/btn-back.png';
+
     // ─── 墨色解锁回调 ───
     this._spiritMgr.setUnlockCallback(({ inkType, narrativeKey }) => {
       if (narrativeKey && NARRATIVE_PROMPTS[narrativeKey]) {
@@ -776,17 +802,21 @@ export class PrologueScene extends Scene {
     this._backBtnArea = { x: bX - bR, y: bY - bR, w: bR * 2, h: bR * 2 };
 
     ctx.save();
-    ctx.globalAlpha = 0.45;
-    ctx.fillStyle = 'rgba(30,30,30,0.25)';
-    ctx.beginPath();
-    ctx.arc(bX, bY, bR, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.globalAlpha = 0.55;
 
-    ctx.fillStyle = 'rgba(245,240,232,0.8)';
-    ctx.font = `${Math.round(bR * 1.1)}px serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('←', bX, bY);
+    if (this._backBtnImgReady && this._backBtnImg && this._backBtnImg.complete) {
+      const imgSize = bR * 1.6;
+      ctx.drawImage(
+        this._backBtnImg,
+        bX - imgSize / 2,
+        bY - imgSize / 2,
+        imgSize,
+        imgSize
+      );
+    } else {
+      // 加载中不显示fallback，避免闪烁
+    }
+
     ctx.restore();
   }
 

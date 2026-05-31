@@ -88,6 +88,18 @@ class Spirit {
     this.reacting = false;
     /** 欢喜反应开始时刻（全局时间秒） */
     this.reactStart = 0;
+
+    // ─── 晃动物理属性 ───
+    /** 外力引起的速度（像素/秒） */
+    this.shakeVx = 0;
+    this.shakeVy = 0;
+    /** 偏离home的位移（像素） */
+    this.shakeDx = 0;
+    this.shakeDy = 0;
+    /** 惊恐状态剩余时间（秒，0=未惊恐） */
+    this.startledTimer = 0;
+    /** 呼吸频率加速倍率（晃动时临时增大） */
+    this.breathSpeedBoost = 1.0;
   }
 }
 
@@ -518,8 +530,20 @@ export class SpiritManager {
    * 每帧更新所有墨灵的行为状态机 + 墨灵间排斥力
    * @param {number} dt - 帧间隔（秒）
    * @param {Map<string, {x:number, y:number}>} nodePositions - 节点坐标映射（未来扩展用）
+   * @param {{ getForce: Function, getIntensity: Function, isShaking: Function }|null} shake - DeviceShake实例（可选）
    */
-  update(dt, nodePositions) {
+  update(dt, nodePositions, shake) {
+    // ─── 获取晃动力 ───
+    let shakeForce = { x: 0, y: 0 };
+    let shakeIntensity = 0;
+    let isViolentShake = false;
+
+    if (shake) {
+      shakeForce = shake.getForce();
+      shakeIntensity = shake.getIntensity();
+      isViolentShake = shake.isShaking();
+    }
+
     for (const s of this._spirits) {
       s.age += dt;
 
@@ -538,10 +562,43 @@ export class SpiritManager {
           this._updateWander(s, dt);
           break;
       }
+
+      // ─── 施加晃动物理力（born阶段不受影响） ───
+      if (s.phase !== 'born' && shakeIntensity > 0.01) {
+        this._applyShakePhysics(s, dt, shakeForce, shakeIntensity);
+      } else {
+        // 没有晃动力时，衰减残留的shake速度
+        s.shakeVx *= 0.9;
+        s.shakeVy *= 0.9;
+        s.shakeDx *= 0.95;
+        s.shakeDy *= 0.95;
+        // 应用残留位移
+        s.x += s.shakeDx * dt * 2;
+        s.y += s.shakeDy * dt * 2;
+      }
+
+      // ─── 惊恐状态衰减 ───
+      if (s.startledTimer > 0) {
+        s.startledTimer -= dt;
+      }
+
+      // ─── 呼吸加速恢复 ───
+      if (shakeIntensity > 0.1) {
+        const cfg = config.deviceShake;
+        s.breathSpeedBoost = cfg.breathSpeedMultiplier;
+      } else {
+        s.breathSpeedBoost += (1.0 - s.breathSpeedBoost) * 0.05;
+      }
+    }
+
+    // ─── 剧烈晃动 → 震落效果 ───
+    if (isViolentShake) {
+      this._handleViolentShake(dt);
     }
 
     // 融合检测（优先于排斥力——距离很近时融合而非推开）
-    this._checkFusion();
+    // 晃动时融合距离增大
+    this._checkFusion(shakeIntensity);
     // 墨灵间排斥力——防止扎堆
     this._updateRepulsion();
     // 更新融合动画
@@ -559,12 +616,127 @@ export class SpiritManager {
   // ──────────────────────────────────────────
 
   /**
+   * 施加晃动物理力到单个墨灵
+   * 力 = 设备加速度 × 力缩放 × (1 - 惯性系数)
+   * 弹簧回复力将墨灵拉回home位置
+   * @param {Spirit} s
+   * @param {number} dt
+   * @param {{ x: number, y: number }} force - 设备加速度（已平滑）
+   * @param {number} intensity - 晃动强度 0~1
+   * @private
+   */
+  _applyShakePhysics(s, dt, force, intensity) {
+    const cfg = config.deviceShake;
+    const rarity = s.spiritConf.rarity;
+    const inertia = cfg.inertiaByRarity[rarity] || 0.5;
+    const susceptibility = 1 - inertia; // 惯性越小，越容易被推动
+
+    // 外力加速度
+    const fx = force.x * cfg.forceScale * susceptibility;
+    const fy = force.y * cfg.forceScale * susceptibility;
+
+    // 弹簧回复力（拉回home位置）
+    const springK = cfg.springForce;
+    const springFx = -s.shakeDx * springK;
+    const springFy = -s.shakeDy * springK;
+
+    // 合力 → 速度
+    s.shakeVx += (fx + springFx) * dt * 60; // ×60 归一化到合理的像素速度
+    s.shakeVy += (fy + springFy) * dt * 60;
+
+    // 阻尼衰减
+    s.shakeVx *= cfg.damping;
+    s.shakeVy *= cfg.damping;
+
+    // 速度 → 位移
+    const ddx = s.shakeVx * dt;
+    const ddy = s.shakeVy * dt;
+    s.x += ddx;
+    s.y += ddy;
+    s.shakeDx += ddx;
+    s.shakeDy += ddy;
+
+    // 惊恐触发（强度超过0.4时短暂惊恐）
+    if (intensity > 0.4 && s.startledTimer <= 0) {
+      s.startledTimer = cfg.startledDuration || 0.6;
+    }
+  }
+
+  /**
+   * 处理剧烈晃动——idle墨灵被震成wander，向随机方向飞散
+   * 同时触发墨滴飞溅粒子效果（通过事件通知PlayScene）
+   * @param {number} dt
+   * @private
+   */
+  _handleViolentShake(dt) {
+    const cfg = config.deviceShake;
+
+    for (const s of this._spirits) {
+      if (s.phase === 'born') continue;
+
+      // idle墨灵被震成wander
+      if (s.phase === 'idle') {
+        s.phase = 'wander';
+        s.angle = Math.random() * Math.PI * 2;
+        s.wanderTimer = 0;
+        s.wanderTotal = randRange(0.5, 1.5);
+
+        // 赋予一个随机飞散速度
+        const scatterSpeed = s.spiritConf.behavior.wanderSpeed * (cfg.scatterSpeedMultiplier || 3.0);
+        s.shakeVx += Math.cos(s.angle) * scatterSpeed * 0.5;
+        s.shakeVy += Math.sin(s.angle) * scatterSpeed * 0.5;
+      }
+
+      // 所有非born墨灵惊恐
+      s.startledTimer = cfg.startledDuration || 0.6;
+
+      // 触发墨滴飞溅事件（PlayScene用ParticleBurst渲染）
+      eventBus.emit(EVENTS.SPIRIT_BORN, {
+        _shakeSplash: true,
+        x: s.x,
+        y: s.y,
+        inkType: s.inkType,
+        count: cfg.splashParticleCount || 4,
+      });
+    }
+  }
+
+  /**
+   * 触发所有墨灵的"震散"效果（外部调用）
+   * @param {number} intensity - 震散力度 0~1
+   */
+  triggerScatter(intensity) {
+    for (const s of this._spirits) {
+      if (s.phase === 'born') continue;
+
+      const angle = Math.random() * Math.PI * 2;
+      const speed = (s.spiritConf.behavior.wanderSpeed * 2 + 50) * intensity;
+      s.shakeVx += Math.cos(angle) * speed;
+      s.shakeVy += Math.sin(angle) * speed;
+      s.startledTimer = config.deviceShake.startledDuration || 0.6;
+
+      // 切换到wander
+      if (s.phase === 'idle') {
+        s.phase = 'wander';
+        s.angle = angle;
+        s.wanderTimer = 0;
+        s.wanderTotal = randRange(0.5, 1.5);
+      }
+    }
+  }
+
+  // ──────────────────────────────────────────
+  //  融合系统（晃动增强版）
+  // ──────────────────────────────────────────
+
+  /**
    * 融合检测——遍历所有墨灵对，距离过近时触发融合
    * 融合后产生更高稀有度的墨灵（★+★→★★, ★★+★★→★★★, ★★★+→★★★★）
    * 每帧最多触发一次融合，且需要2秒冷却时间
    * 紫墨回路产生的墨灵可以跨墨色融合
+   * @param {number} shakeIntensity - 晃动强度 0~1（晃动时融合距离增大）
    */
-  _checkFusion() {
+  _checkFusion(shakeIntensity = 0) {
     const spirits = this._spirits;
     if (spirits.length < 2) return;
 
@@ -573,6 +745,11 @@ export class SpiritManager {
     if (now - this._lastFusionTime < 2.0) return;
 
     const triggerDist = config.fusion ? config.fusion.triggerDist : 22;
+    // 晃动时融合距离增大
+    const shakeMultiplier = shakeIntensity > 0.3
+      ? (config.deviceShake.fusionDistanceMultiplier || 1.5)
+      : 1.0;
+    const effectiveDist = triggerDist * shakeMultiplier;
 
     for (let i = 0; i < spirits.length; i++) {
       for (let j = i + 1; j < spirits.length; j++) {
@@ -591,7 +768,7 @@ export class SpiritManager {
         const dy = b.y - a.y;
         const dist = Math.sqrt(dx * dx + dy * dy);
 
-        if (dist < triggerDist) {
+        if (dist < effectiveDist) {
           this._performFusion(a, b);
           return; // 每帧最多一次融合
         }
@@ -911,7 +1088,9 @@ export class SpiritManager {
       // 呼吸缩放（idle和wander时脉动）
       let scale = 1.0;
       if (s.phase === 'idle' || s.phase === 'wander') {
-        scale = 1.0 + Math.sin(globalTime * cfg.breathFreq + s.breathPhase) * cfg.breathAmp;
+        // 晃动时呼吸频率加快（受惊效果）
+        const effectiveBreathFreq = cfg.breathFreq * (s.breathSpeedBoost || 1.0);
+        scale = 1.0 + Math.sin(globalTime * effectiveBreathFreq + s.breathPhase) * cfg.breathAmp;
       }
 
       // born阶段：从0膨胀到1
@@ -925,6 +1104,19 @@ export class SpiritManager {
       // 稀有度差异化发光强度
       const rarityGlow = cfg.rarityGlow || { 1: 10, 2: 14, 3: 18, 4: 22 };
       let glowBlur = rarityGlow[s.spiritConf.rarity] || cfg.glowBlur;
+
+      // ─── 惊恐状态：发光增强 + 微弱抖动 ───
+      const shakeCfg = config.deviceShake;
+      if (s.startledTimer > 0) {
+        const startledProgress = s.startledTimer / (shakeCfg.startledDuration || 0.6);
+        const glowMult = shakeCfg.startledGlowMultiplier || 2.0;
+        glowBlur *= 1 + (glowMult - 1) * startledProgress;
+        // 微弱位置抖动（增加"受惊"感）
+        const jitterAmp = 2 * startledProgress;
+        renderX += (Math.random() - 0.5) * jitterAmp;
+        renderY += (Math.random() - 0.5) * jitterAmp;
+      }
+
       const REACT_DURATION = 0.4;
       if (s.reacting) {
         const reactElapsed = globalTime - s.reactStart;

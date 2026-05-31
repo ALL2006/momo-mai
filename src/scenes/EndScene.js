@@ -274,7 +274,8 @@ export class EndScene extends Scene {
           }
 
           store.resetRun();
-          // 保持现有的动态 import 模式——不要改成静态 import！
+          // 跳回模式选择面板
+          store.set('skipToModeSelect', true);
           import('./MenuScene.js').then(({ MenuScene }) => {
             this.game.sceneManager.change(MenuScene);
           });
@@ -350,13 +351,11 @@ export class EndScene extends Scene {
       this._ratingLetterAlpha = letterT;
     }
 
-    // 阶段4：字母完全显示后停留0.3秒，然后快速消失（不下沉）
-    // 消失时机：ratingEnd + 0.3秒
+    // 阶段4：字母完全显示后停留0.3秒，然后瞬间消失（不下沉）
     this._ratingFadeOut = 1;
     const fadeStart = TIMELINE.ratingEnd + 0.3;
-    const fadeDur = 0.2;
     if (t >= fadeStart) {
-      this._ratingFadeOut = Math.max(0, 1 - (t - fadeStart) / fadeDur);
+      this._ratingFadeOut = 0;  // 瞬间消失，不做下沉动画
     }
   }
 
@@ -953,7 +952,7 @@ export class EndScene extends Scene {
   }
 
   /**
-   * 渲染底部双按钮（返回 + 再来一局）
+   * 渲染底部双按钮（返回模式选择 + 再来一局）
    */
   _renderReplayButton(ctx, width, height, cfg) {
     const revealAlpha = Math.min((this._time - TIMELINE.button) / 0.3, 1);
@@ -974,7 +973,7 @@ export class EndScene extends Scene {
     // 兼容旧代码可能引用 _btnArea
     this._btnArea = this._btnAreas[1];
 
-    const labels = ['返回', '再来一局'];
+    const labels = ['返回墨路', '再来一局'];
 
     for (let i = 0; i < 2; i++) {
       const area = this._btnAreas[i];

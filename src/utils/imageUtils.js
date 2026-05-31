@@ -17,7 +17,7 @@ const _cache = new Map();
  * @param {number} [threshold=230] - 亮度阈值（0~255），高于此值的像素变透明
  * @returns {HTMLImageElement} 处理后的新 Image 对象（可能尚未加载完成）
  */
-export function makeTransparent(img, threshold = 230) {
+export function makeTransparent(img, threshold = 200) {
   // 防御：图片未加载完成则直接返回原图
   if (!img || !img.complete || !img.naturalWidth) return img;
 
@@ -37,6 +37,12 @@ export function makeTransparent(img, threshold = 230) {
     // 亮度高于阈值的像素变透明（白色/浅色背景）
     if (r > threshold && g > threshold && b > threshold) {
       d[i + 3] = 0;
+    }
+    // 对接近阈值的像素做渐变过渡，避免硬边
+    const avg = (r + g + b) / 3;
+    if (avg > threshold - 30 && avg <= threshold) {
+      const t = (avg - (threshold - 30)) / 30;
+      d[i + 3] = Math.round(d[i + 3] * (1 - t * t));
     }
   }
   ctx.putImageData(imageData, 0, 0);
@@ -79,7 +85,7 @@ export function makeTransparentAsync(img, threshold = 230) {
  * @param {number} [threshold=230] - 亮度阈值
  * @returns {Promise<Map<string, HTMLImageElement>>}
  */
-export async function preloadTransparentSpiritImages(spiritConfig, threshold = 230) {
+export async function preloadTransparentSpiritImages(spiritConfig, threshold = 200) {
   const map = new Map();
   const promises = [];
 
@@ -124,7 +130,7 @@ const _typeCache = new Map();
 /**
  * 覆写版 preload——同时填充 _typeCache
  */
-export async function preloadTransparentSpiritImagesWithCache(spiritConfig, threshold = 230) {
+export async function preloadTransparentSpiritImagesWithCache(spiritConfig, threshold = 200) {
   const map = await preloadTransparentSpiritImages(spiritConfig, threshold);
   for (const [type, img] of map) {
     _typeCache.set(type, img);

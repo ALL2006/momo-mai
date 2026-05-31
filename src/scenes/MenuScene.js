@@ -239,6 +239,10 @@ export class MenuScene extends Scene {
     this._showModeSelect = false;
     /** 面板淡入进度 */
     this._panelAlpha = 0;
+    /** 墨脉是否已上移到顶部（点击后移动） */
+    this._titleMovedUp = false;
+    /** 墨脉上移动画进度（0→1） */
+    this._titleMoveProgress = 0;
     /** 选中的模式ID */
     this._selectedMode = null;
     /** 卡片点击动画 */
@@ -295,6 +299,8 @@ export class MenuScene extends Scene {
       this._tapAlpha = 1;
       this._showModeSelect = true;
       this._panelAlpha = 1;
+      this._titleMovedUp = true;
+      this._titleMoveProgress = 1;
     }
   }
 
@@ -328,6 +334,15 @@ export class MenuScene extends Scene {
     // ─── 模式选择面板淡入 ───
     if (this._showModeSelect && this._panelAlpha < 1) {
       this._panelAlpha = Math.min(1, this._panelAlpha + dt * 3);
+      // 触发墨脉上移
+      if (!this._titleMovedUp) {
+        this._titleMovedUp = true;
+      }
+    }
+
+    // ─── 墨脉上移动画 ───
+    if (this._titleMovedUp && this._titleMoveProgress < 1) {
+      this._titleMoveProgress = Math.min(1, this._titleMoveProgress + dt * 3);
     }
 
     // ─── 卡片点击动画 ───
@@ -340,7 +355,7 @@ export class MenuScene extends Scene {
 
     // ─── 汇聚动画更新 ───
     if (this._converging) {
-      this._convergeProgress += dt * 2.0;
+      this._convergeProgress += dt * 4.0;  // 加速汇聚动画，降低延迟
       if (this._convergeProgress >= 1) {
         this._converging = false;
         this._switchToMode();
@@ -399,8 +414,13 @@ export class MenuScene extends Scene {
         // 序章提示面板：点击任意处进入序章
         this._startPrologue();
       } else if (this._showModeSelect) {
-        // 先检测执笔秘籍按钮
-        if (this._guideBtnArea && this._hitTest(this.input.x, this.input.y, this._guideBtnArea)) {
+        // 先检测墨灵集市按钮
+        if (this._exchangeBtnArea && this._hitTest(this.input.x, this.input.y, this._exchangeBtnArea)) {
+          import('./ExchangeScene.js').then(({ ExchangeScene }) => {
+            this.game.sceneManager.push(ExchangeScene);
+          });
+        } else if (this._guideBtnArea && this._hitTest(this.input.x, this.input.y, this._guideBtnArea)) {
+          // 执笔秘籍按钮
           this._showGuidePanel = true;
           this._guideScrollY = 0;
         } else {
@@ -539,7 +559,8 @@ export class MenuScene extends Scene {
    */
   _getModePanelStartY() {
     // 标题区域底部：标题+副标题+境界+诗句+间距
-    return this._dropTargetY + 105;
+    const baseY = this._renderDropTargetY || this._dropTargetY;
+    return baseY + 95;
   }
 
   /**
@@ -584,6 +605,15 @@ export class MenuScene extends Scene {
   render(ctx) {
     const { width, height } = this.game;
 
+    // ─── 计算墨脉标题是否上移 ───
+    // 上移目标：从 height*0.22 → height*0.08
+    const normalDropY = height * 0.22;
+    const movedUpDropY = height * 0.06;
+    const easedMove = 1 - Math.pow(1 - this._titleMoveProgress, 2); // ease-out
+    const currentDropTargetY = normalDropY + (movedUpDropY - normalDropY) * easedMove;
+    // 覆盖 _dropTargetY（渲染时用这个）
+    this._renderDropTargetY = this._titleMovedUp ? currentDropTargetY : this._dropTargetY;
+
     // 1. 宣纸色背景
     if (this._paperCanvas) {
       ctx.drawImage(this._paperCanvas, 0, 0);
@@ -601,7 +631,7 @@ export class MenuScene extends Scene {
     // 3. 墨灵剪影（背景层）
     this._renderSilhouettes(ctx);
 
-    // 4. 开场动画（墨滴+晕开+标题）
+    // 4. 开场动画（墨滴+晕开+标题）—— 使用上移后的Y
     this._renderIntro(ctx);
 
     // 5. 墨师境界（标题下方）
@@ -611,25 +641,25 @@ export class MenuScene extends Scene {
 
     // 5.5 叙事诗句（境界下方，更淡更小）
     if (this._subtitleAlpha > 0.7) {
-      const verseAlpha = Math.min((this._subtitleAlpha - 0.7) / 0.3, 1) * 0.3;
+      const verseAlpha = Math.min((this._subtitleAlpha - 0.7) / 0.3, 1) * 0.45;
       ctx.save();
       ctx.globalAlpha = verseAlpha;
-      ctx.fillStyle = 'rgba(26,26,26,0.5)';
-      ctx.font = '11px serif';
+      ctx.fillStyle = 'rgba(26,26,26,0.6)';
+      ctx.font = '12px serif';  // 从11px略大
       ctx.textAlign = 'center';
       const verse = this._getRealmVerse();
-      ctx.fillText(verse, width / 2, this._dropTargetY + 76);
+      ctx.fillText(verse, width / 2, this._renderDropTargetY + 76);
       ctx.restore();
     }
 
     // 6. 副标题
     if (this._subtitleAlpha > 0) {
       ctx.save();
-      ctx.globalAlpha = this._subtitleAlpha * 0.6;
-      ctx.fillStyle = 'rgba(26,26,26,0.65)';
-      ctx.font = '15px serif';
+      ctx.globalAlpha = this._subtitleAlpha * 0.7;  // 从0.6提高
+      ctx.fillStyle = 'rgba(26,26,26,0.75)';  // 从0.65加深
+      ctx.font = '16px serif';  // 从15px略大
       ctx.textAlign = 'center';
-      ctx.fillText('以笔唤灵，以墨化境', width / 2, this._dropTargetY + 38);
+      ctx.fillText('以笔唤灵，以墨化境', width / 2, this._renderDropTargetY + 38);
       ctx.restore();
     }
 
@@ -638,10 +668,12 @@ export class MenuScene extends Scene {
       const blink = 0.4 + Math.sin(this._time * 2.5) * 0.2;
       ctx.save();
       ctx.globalAlpha = this._tapAlpha * blink;
-      ctx.fillStyle = 'rgba(26,26,26,0.6)';
-      ctx.font = '16px serif';
+      ctx.fillStyle = 'rgba(26,26,26,0.7)';  // 从0.6加深
+      ctx.font = '17px serif';  // 从16px略大
       ctx.textAlign = 'center';
-      ctx.fillText('点此落笔，开启墨路', width / 2, height * 0.55);
+      // 动态位置：标题下方合理间距
+      const tapY = this._renderDropTargetY + 115;
+      ctx.fillText('点此落笔，开启墨路', width / 2, tapY);
       ctx.restore();
     }
 
@@ -736,13 +768,14 @@ export class MenuScene extends Scene {
 
     // 晕开效果
     if (this._spreadR > 0) {
-      const gradient = ctx.createRadialGradient(cx, this._dropTargetY, 0, cx, this._dropTargetY, this._spreadR);
+      const useY = this._renderDropTargetY || this._dropTargetY;
+      const gradient = ctx.createRadialGradient(cx, useY, 0, cx, useY, this._spreadR);
       gradient.addColorStop(0, 'rgba(26,26,26,0.12)');
       gradient.addColorStop(0.7, 'rgba(26,26,26,0.04)');
       gradient.addColorStop(1, 'rgba(26,26,26,0)');
       ctx.fillStyle = gradient;
       ctx.beginPath();
-      ctx.arc(cx, this._dropTargetY, this._spreadR, 0, Math.PI * 2);
+      ctx.arc(cx, useY, this._spreadR, 0, Math.PI * 2);
       ctx.fill();
     }
 
@@ -753,7 +786,7 @@ export class MenuScene extends Scene {
       ctx.font = 'bold 44px serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      const titleY = this._dropTargetY;
+      const titleY = this._renderDropTargetY || this._dropTargetY;
 
       // clip从左到右逐渐显示
       const titleW = ctx.measureText('墨脉').width;
@@ -822,10 +855,10 @@ export class MenuScene extends Scene {
 
     ctx.save();
     ctx.globalAlpha = realmAlpha;
-    ctx.fillStyle = 'rgba(196,149,58,0.7)';
-    ctx.font = '14px serif';
+    ctx.fillStyle = 'rgba(196,149,58,0.75)';  // 从0.7略深
+    ctx.font = '15px serif';  // 从14px略大
     ctx.textAlign = 'center';
-    ctx.fillText(this._realmName, width / 2, this._dropTargetY + 58);
+    ctx.fillText(this._realmName, width / 2, this._renderDropTargetY + 58);
     ctx.restore();
   }
 
@@ -942,6 +975,38 @@ export class MenuScene extends Scene {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('执笔秘籍', guideBtnX + guideBtnW / 2, guideBtnY + guideBtnH / 2);
+
+    // ─── 墨灵集市按钮（执笔秘籍右侧） ───
+    const exBtnGap = 10;
+    const exBtnX = guideBtnX + guideBtnW + exBtnGap;
+    const exBtnY = guideBtnY;
+    const exBtnH2 = 30;
+    const exBtnR = 8;
+
+    // 获取墨脉余额
+    const momaiBalance = store.getMomaiBalance ? store.getMomaiBalance() : 0;
+    const exBtnText = `墨灵集市 ✦${momaiBalance}`;
+    ctx.font = '12px serif';
+    const exBtnW = Math.max(100, ctx.measureText(exBtnText).width + 20);
+
+    this._exchangeBtnArea = { x: exBtnX, y: exBtnY, w: exBtnW, h: exBtnH2 };
+
+    ctx.fillStyle = 'rgba(196,149,58,0.15)';
+    ctx.beginPath();
+    this._roundedRect(ctx, exBtnX, exBtnY, exBtnW, exBtnH2, exBtnR);
+    ctx.fill();
+
+    ctx.strokeStyle = 'rgba(196,149,58,0.35)';
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    this._roundedRect(ctx, exBtnX, exBtnY, exBtnW, exBtnH2, exBtnR);
+    ctx.stroke();
+
+    ctx.fillStyle = 'rgba(196,149,58,0.75)';
+    ctx.font = '12px serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(exBtnText, exBtnX + exBtnW / 2, exBtnY + exBtnH2 / 2);
 
     ctx.restore();
   }

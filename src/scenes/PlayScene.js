@@ -30,6 +30,7 @@ import { FloatText } from '../effects/FloatText.js';
 import { InkMeter } from '../ui/InkMeter.js';
 import { NarrativeRenderer } from '../systems/NarrativeRenderer.js';
 import { RevealManager } from '../systems/RevealManager.js';
+import { DeviceShake } from '../systems/DeviceShake.js';
 import { dist } from '../utils/math.js';
 
 /** 回路光晕持续时间（秒） */
@@ -68,6 +69,11 @@ export class PlayScene extends Scene {
     this._floatText = new FloatText();
     /** @type {AudioManager} */
     this._audioMgr = new AudioManager();
+
+    /** @type {DeviceShake} 设备晃动检测 */
+    this._deviceShake = new DeviceShake();
+    /** 晃动音效冷却（防止连续播放） */
+    this._shakeSoundCooldown = 0;
 
     /** @type {InkBar} */
     this._inkBar = new InkBar(this.width, this.height);
@@ -183,98 +189,44 @@ export class PlayScene extends Scene {
     this._lastFadeCheck = 0;
     this._forceFullCacheRebuild = false;
 
+    // ─── 墨灵生成队列（避免并发生成时的卡顿） ───
+    this._spawnQueue = [];
+    this._spawnTimer = 0;
+    /** 生成队列间隔（秒）——两个墨灵之间最少间隔 */
+    this._spawnInterval = 0.05;
+
     // ─── 事件监听 ───
 
-    // 回路检测——光晕+气流+墨灵诞生+粒子+音效+统计+墨量回收+叙事+里程碑+长卷
+    // 回路检测——入队而非立即生成
     this._unsubLoop = eventBus.on(EVENTS.LOOP_DETECTED, (data) => {
+      // 忽略晃动飞溅事件（由剧烈晃动触发的墨滴粒子）
+      if (data._shakeSplash) return;
       this._loopCount++;
       this._spiritBornCount++;
 
       this._glows.push({ nodes: data.nodes, startTime: this._time });
       this._qiFlow.addLoop(data, this._inkType);
 
-      const bornType = this._spiritMgr.spawnSpirit(data, this._inkType, this._loopDetector.getLoops());
+      // 入队，延迟逐个处理
+      this._spawnQueue.push({ data, inkType: this._inkType, time: this._time });
+    });
 
-      // 积分
-      const rarity = SPIRIT_CONFIG[bornType] ? SPIRIT_CONFIG[bornType].rarity : 1;
-      const multiplier = config.scoring.rarityMultiplier[rarity] || 1;
-      const points = config.scoring.basePoints * multiplier;
-      store.addScore(points);
+    // ─── 墨灵生成队列处理器（每帧检查） ───
+    // 在 update 方法中调用 _processSpawnQueue
 
-      // 墨量回收
-      const nodes = data.loop.nodes;
-      let perimeter = 0;
-      for (let i = 0; i < nodes.length; i++) {
-        const curr = nodes[i];
-        const next = nodes[(i + 1) % nodes.length];
-        perimeter += dist(curr.x, curr.y, next.x, next.y);
+    // 晃动墨滴飞溅事件——剧烈晃动时墨灵甩出小墨滴粒子
+    this._unsubShakeSplash = eventBus.on(EVENTS.SPIRIT_BORN, (data) => {
+      if (!data._shakeSplash) return;
+      // 仅处理晃动飞溅：在墨灵位置生成少量小粒子
+      const inkConf = INK_CONFIG[data.inkType] || INK_CONFIG[INK_TYPES.XUAN];
+      const count = data.count || 4;
+      for (let i = 0; i < count; i++) {
+        this._particleBurst.trigger(
+          data.x + (Math.random() - 0.5) * 10,
+          data.y + (Math.random() - 0.5) * 10,
+          inkConf.color
+        );
       }
-      this._inkMeter.recover(perimeter);
-
-      // 粒子+飘字+音效
-      let cx = 0, cy = 0;
-      for (const n of nodes) { cx += n.x; cy += n.y; }
-      cx /= nodes.length; cy /= nodes.length;
-
-      const inkConf = INK_CONFIG[this._inkType] || INK_CONFIG[INK_TYPES.XUAN];
-
-      // ─── 首次回路特殊演出 ───
-      const isFirstLoopEver = store.getNarrative('firstLoopEver');
-      if (isFirstLoopEver && !this._firstLoopTriggered) {
-        this._firstLoopTriggered = true;
-        // 首次体验：白色强光粒子 + 延长动画 + 叙事提示
-        this._particleBurst.trigger(cx, cy, 'rgba(255,255,255,0.9)');
-        this._narrative.trigger(NARRATIVE_PROMPTS.firstSpirit, this._inkType, this._time, 0.5);
-        store.markNarrativeDone('firstLoopEver');
-      } else {
-        this._particleBurst.trigger(cx, cy, inkConf.color);
-      }
-
-      // 显示墨灵名称替代分数
-      const spiritName = SPIRIT_CONFIG[bornType] ? SPIRIT_CONFIG[bornType].name : '墨灵';
-      this._floatText.trigger(cx, cy, spiritName);
-      this._audioMgr.playLoopClose();
-      setTimeout(() => { this._audioMgr.playSpiritBorn(); }, 100);
-
-      // ─── 渐进揭示：首次回路闭合 → 显示图鉴+完成按钮 ───
-      if (!this._reveal.isRevealed(REVEAL_STAGES.GUIDE_FINISH)) {
-        this._reveal.reveal(REVEAL_STAGES.GUIDE_FINISH);
-        this._guideBtn.setVisible(true);
-      }
-
-      // ─── 墨灵数量叙事 ───
-      if (this._spiritBornCount === 3 && !this._narratedSpiritCounts.has(3)) {
-        this._narratedSpiritCounts.add(3);
-        this._narrative.trigger(NARRATIVE_PROMPTS.thirdSpirit, INK_TYPES.ZHU, this._time);
-      } else if (this._spiritBornCount === 5 && !this._narratedSpiritCounts.has(5)) {
-        this._narratedSpiritCounts.add(5);
-        this._narrative.trigger(NARRATIVE_PROMPTS.fifthSpirit, INK_TYPES.XUAN, this._time);
-      }
-
-      // ─── 墨龙诞生叙事 ───
-      if (bornType === SPIRIT_TYPES.MOLONG) {
-        this._narrative.trigger(NARRATIVE_PROMPTS.molongBorn, INK_TYPES.JIN, this._time, 0.5);
-      }
-
-      // ─── 长卷数据写入：墨灵诞生 ───
-      store.addScrollSegment({
-        type: 'spirit',
-        inkType: this._inkType,
-        spiritType: bornType,
-        rarity,
-        position: { x: cx, y: cy },
-      });
-
-      // ─── 长卷数据写入：回路闭合（与墨灵同步记录） ───
-      store.addScrollSegment({
-        type: 'loop',
-        inkType: this._inkType,
-        rarity: 1,
-        position: { x: cx, y: cy },
-      });
-
-      // ─── 里程碑检查（本局墨灵数+跨局墨灵数+稀有度） ───
-      this._checkPlayMilestones(bornType, rarity);
     });
 
     // 图鉴按钮事件
@@ -343,6 +295,9 @@ export class PlayScene extends Scene {
   update(dt, input) {
     this._time += dt;
 
+    // ─── 0a. 墨灵生成队列处理（分帧避免卡顿） ───
+    this._processSpawnQueue(dt);
+
     // ─── 0. 双指缩放/平移 ───
     if (input.isPinching) {
       if (input.pinchScale !== 0) {
@@ -395,6 +350,12 @@ export class PlayScene extends Scene {
 
     // ─── ④ 墨灵点击 ───
     if (input.justPressed && !inBar && !inputConsumed) {
+      // 首次触摸时请求设备晃动权限（iOS 13+需要）
+      if (!this._shakePermissionRequested) {
+        this._shakePermissionRequested = true;
+        this._deviceShake.requestPermission();
+      }
+
       const worldPos = this._camera.screenToWorld(input.x, input.y);
       const hitSpirit = this._spiritMgr.hitTest(worldPos.x, worldPos.y, this._time);
       if (hitSpirit) {
@@ -506,7 +467,18 @@ export class PlayScene extends Scene {
 
     // ─── ⑧ 更新子系统 ───
     this._qiFlow.update(dt);
-    this._spiritMgr.update(dt, this._nodePositions);
+
+    // 更新设备晃动
+    this._deviceShake.update(dt);
+
+    // 晃动音效反馈
+    this._shakeSoundCooldown -= dt;
+    if (this._deviceShake.getIntensity() > 0.3 && this._shakeSoundCooldown <= 0) {
+      this._audioMgr.playShakeHum(this._deviceShake.getIntensity());
+      this._shakeSoundCooldown = 0.15; // 冷却150ms
+    }
+
+    this._spiritMgr.update(dt, this._nodePositions, this._deviceShake);
     this._particleBurst.update(dt);
     this._floatText.update(dt);
     this._inkMeter.update(dt);
@@ -820,6 +792,101 @@ export class PlayScene extends Scene {
     }
   }
 
+  /**
+   * 处理墨灵生成队列——每帧最多处理一个，避免并发生成卡顿
+   */
+  _processSpawnQueue(dt) {
+    if (this._spawnQueue.length === 0) return;
+
+    this._spawnTimer += dt;
+    if (this._spawnTimer < this._spawnInterval) return;
+
+    this._spawnTimer = 0;
+    const item = this._spawnQueue.shift();
+    if (!item) return;
+
+    const { data, inkType } = item;
+    const bornType = this._spiritMgr.spawnSpirit(data, inkType, this._loopDetector.getLoops());
+
+    // 积分
+    const rarity = SPIRIT_CONFIG[bornType] ? SPIRIT_CONFIG[bornType].rarity : 1;
+    const multiplier = config.scoring.rarityMultiplier[rarity] || 1;
+    const points = config.scoring.basePoints * multiplier;
+    store.addScore(points);
+
+    // 墨量回收
+    const nodes = data.loop.nodes;
+    let perimeter = 0;
+    for (let i = 0; i < nodes.length; i++) {
+      const curr = nodes[i];
+      const next = nodes[(i + 1) % nodes.length];
+      perimeter += dist(curr.x, curr.y, next.x, next.y);
+    }
+    this._inkMeter.recover(perimeter);
+
+    // 粒子+飘字+音效
+    let cx = 0, cy = 0;
+    for (const n of nodes) { cx += n.x; cy += n.y; }
+    cx /= nodes.length; cy /= nodes.length;
+
+    const inkConf = INK_CONFIG[inkType] || INK_CONFIG[INK_TYPES.XUAN];
+
+    // 首次回路特殊演出
+    const isFirstLoopEver = store.getNarrative('firstLoopEver');
+    if (isFirstLoopEver && !this._firstLoopTriggered) {
+      this._firstLoopTriggered = true;
+      this._particleBurst.trigger(cx, cy, 'rgba(255,255,255,0.9)');
+      this._narrative.trigger(NARRATIVE_PROMPTS.firstSpirit, inkType, this._time, 0.5);
+      store.markNarrativeDone('firstLoopEver');
+    } else {
+      this._particleBurst.trigger(cx, cy, inkConf.color);
+    }
+
+    // 显示墨灵名称
+    const spiritName = SPIRIT_CONFIG[bornType] ? SPIRIT_CONFIG[bornType].name : '墨灵';
+    this._floatText.trigger(cx, cy, spiritName);
+    this._audioMgr.playLoopClose();
+    setTimeout(() => { this._audioMgr.playSpiritBorn(); }, 100);
+
+    // 渐进揭示
+    if (!this._reveal.isRevealed(REVEAL_STAGES.GUIDE_FINISH)) {
+      this._reveal.reveal(REVEAL_STAGES.GUIDE_FINISH);
+      this._guideBtn.setVisible(true);
+    }
+
+    // 墨灵数量叙事
+    if (this._spiritBornCount === 3 && !this._narratedSpiritCounts.has(3)) {
+      this._narratedSpiritCounts.add(3);
+      this._narrative.trigger(NARRATIVE_PROMPTS.thirdSpirit, INK_TYPES.ZHU, this._time);
+    } else if (this._spiritBornCount === 5 && !this._narratedSpiritCounts.has(5)) {
+      this._narratedSpiritCounts.add(5);
+      this._narrative.trigger(NARRATIVE_PROMPTS.fifthSpirit, INK_TYPES.XUAN, this._time);
+    }
+
+    // 墨龙诞生叙事
+    if (bornType === SPIRIT_TYPES.MOLONG) {
+      this._narrative.trigger(NARRATIVE_PROMPTS.molongBorn, INK_TYPES.JIN, this._time, 0.5);
+    }
+
+    // 长卷数据
+    store.addScrollSegment({
+      type: 'spirit',
+      inkType,
+      spiritType: bornType,
+      rarity,
+      position: { x: cx, y: cy },
+    });
+    store.addScrollSegment({
+      type: 'loop',
+      inkType,
+      rarity: 1,
+      position: { x: cx, y: cy },
+    });
+
+    // 里程碑
+    this._checkPlayMilestones(bornType, rarity);
+  }
+
   // ──────────────────────────────────────────
   //  场景流转
   // ──────────────────────────────────────────
@@ -1101,16 +1168,18 @@ export class PlayScene extends Scene {
    */
   _renderBackBtn(ctx) {
     const fCfg = config.finishButton;
+    const inkCfg = config.inkMeter;
     const bR = fCfg.radius || 14;
-    const bX = (fCfg.margin || 12) + bR * 3 + 4;
-    const bY = (fCfg.margin || 12) + bR;
+    // 返回按钮在墨量条上方，贴左
+    const bX = (fCfg.margin || 12) + bR;
+    const bY = inkCfg.barY - 8 - bR;  // 在墨量条上方
 
     this._backBtnArea = { x: bX - bR, y: bY - bR, w: bR * 2, h: bR * 2 };
 
     ctx.save();
-    ctx.globalAlpha = 0.45;
+    ctx.globalAlpha = 0.55;
 
-    if (this._backBtnImgReady) {
+    if (this._backBtnImgReady && this._backBtnImg && this._backBtnImg.complete) {
       // 图片已加载且透明化完成——直接绘制图片
       const imgSize = bR * 1.6;
       ctx.drawImage(
@@ -1121,17 +1190,8 @@ export class PlayScene extends Scene {
         imgSize
       );
     } else {
-      // fallback：Canvas绘制圆形+箭头
-      ctx.fillStyle = 'rgba(30,30,30,0.25)';
-      ctx.beginPath();
-      ctx.arc(bX, bY, bR, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.fillStyle = 'rgba(245,240,232,0.8)';
-      ctx.font = `${Math.round(bR * 1.1)}px serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('←', bX, bY);
+      // 还在加载中——不显示fallback箭头，等图片加载完再显示
+      // 这样避免了先显示普通箭头再变成自定义箭头的闪烁
     }
 
     ctx.restore();
@@ -1248,6 +1308,7 @@ export class PlayScene extends Scene {
     if (this._unsubLoop) this._unsubLoop();
     if (this._unsubGuide) this._unsubGuide();
     if (this._unsubFusion) this._unsubFusion();
+    if (this._unsubShakeSplash) this._unsubShakeSplash();
     this._strokeMgr.clear();
     this._connDetector.clear();
     this._loopDetector.clear();
@@ -1257,6 +1318,7 @@ export class PlayScene extends Scene {
     this._floatText.clear();
     this._narrative.clear();
     this._audioMgr.dispose();
+    this._deviceShake.dispose();
     this._inkBar = null;
     this._guideBtn = null;
     this._finishBtn = null;

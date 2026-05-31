@@ -399,6 +399,47 @@ export const config = {
     silhouetteCount: 3,
   },
 
+  /** 设备晃动参数 */
+  deviceShake: {
+    /** 每种稀有度的惯性系数（0~1，越大越难推动）
+     *  ★: 0.2 — 轻飘飘一晃就飞，像水中浮游
+     *  ★★: 0.5 — 中等惯性，优雅延迟跟随
+     *  ★★★: 0.75 — 较大惯性，小幅漂移
+     *  ★★★★: 0.92 — 几乎不动，微微颤动，山岳般沉稳
+     */
+    inertiaByRarity: { 1: 0.2, 2: 0.5, 3: 0.75, 4: 0.92 },
+    /** 弹簧回复力系数（越小回弹越慢） */
+    springForce: 0.04,
+    /** 晃动速度阻尼（0~1，越大衰减越快） */
+    damping: 0.90,
+    /** 力的缩放系数（将设备加速度映射到画布像素力） */
+    forceScale: 3.0,
+    /** 低通滤波平滑系数（0~1，越大响应越快但越抖） */
+    smoothing: 0.15,
+    /** 加速度归一化上限（m/s²），用于计算intensity 0~1 */
+    maxAccel: 20,
+    /** 剧烈晃动阈值（m/s²），超过此值触发"震落"效果 */
+    shakeThreshold: 15,
+    /** 剧烈晃动冷却时间（秒），防止连续触发 */
+    shakeCooldown: 1.0,
+    /** 震落时墨灵飞散速度倍率 */
+    scatterSpeedMultiplier: 3.0,
+    /** 晃动时融合距离倍率（晃动时更容易触发融合） */
+    fusionDistanceMultiplier: 1.8,
+    /** 墨滴飞溅粒子数（剧烈晃动时每个墨灵甩出的粒子数） */
+    splashParticleCount: 4,
+    /** 呼吸加速倍率（晃动时呼吸频率加快） */
+    breathSpeedMultiplier: 2.5,
+    /** 惊恐状态持续时间（秒） */
+    startledDuration: 0.6,
+    /** 惊恐眼睛放大倍率 */
+    startledEyeScale: 1.5,
+    /** 惊恐发光增强倍率 */
+    startledGlowMultiplier: 2.0,
+    /** 桌面端鼠标加速度缩放因子 */
+    mouseAccelScale: 0.02,
+  },
+
   /** 调试模式 */
   debug: {
     enabled: false,
@@ -500,5 +541,21 @@ export const config = {
     triggerDist: 22,
     /** 融合动画时长（秒） */
     animDuration: 0.6,
+  },
+
+  /** 兑换商城参数 */
+  exchange: {
+    /** 墨灵→墨脉兑换比（10墨灵 = 1墨脉） */
+    spiritToMomaiRate: 10,
+    /** 每次兑换的最小墨灵数 */
+    minExchange: 10,
+    /** 商品网格列数 */
+    gridColumns: 2,
+    /** 商品卡片间距（px） */
+    gridGap: 12,
+    /** 商品卡片圆角半径 */
+    cardRadius: 12,
+    /** 地址表单字段 */
+    addressFields: ['name', 'phone', 'region', 'detail'],
   },
 };

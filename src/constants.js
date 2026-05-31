@@ -420,6 +420,27 @@ export const ACHIEVEMENTS = [
   { id: 'ach_games_50', name: '墨脉长卷', desc: '完成50局游戏', icon: 'achievement-games-50', category: 'journey' },
 ];
 
+/**
+ * 兑换商城商品常量表——8种仿真商品
+ * id: 唯一标识
+ * name: 商品名
+ * desc: 一行描述
+ * price: 墨脉价格
+ * emoji: Canvas fallback图标（图片加载失败时使用）
+ * icon: 对应 assets/images/exchange-xxx.png 的 xxx 部分
+ * category: 分类标签
+ */
+export const EXCHANGE_ITEMS = [
+  { id: 'bookmark', name: '墨韵书签套装', desc: '三枚水墨书签，红线串联', price: 2, emoji: '🔖', icon: 'exchange-bookmark', category: '文具' },
+  { id: 'notebook', name: '宣纸笔记本', desc: '宣纸封面，竹画点缀', price: 3, emoji: '📓', icon: 'exchange-notebook', category: '文具' },
+  { id: 'fan', name: '水墨画折扇', desc: '半开折扇，山色空蒙', price: 5, emoji: '🪭', icon: 'exchange-fan', category: '工艺品' },
+  { id: 'bag', name: '帆布袋·墨灵印花', desc: '墨灵跃然其上，轻便随行', price: 8, emoji: '👜', icon: 'exchange-bag', category: '周边' },
+  { id: 'brush', name: '书法毛笔套装', desc: '三支竹杆毛笔，附砚台', price: 10, emoji: '🖌️', icon: 'exchange-brush', category: '工艺品' },
+  { id: 'tshirt', name: '墨脉限定T恤', desc: '墨韵流动印花，独此一家', price: 15, emoji: '👕', icon: 'exchange-tshirt', category: '周边' },
+  { id: 'artbook', name: '精装水墨画册', desc: '百页山水，墨香满卷', price: 20, emoji: '📖', icon: 'exchange-artbook', category: '收藏' },
+  { id: 'figure', name: '墨灵手办·墨龙', desc: '传说中的墨龙，千载难逢', price: 50, emoji: '🐉', icon: 'exchange-figure', category: '收藏' },
+];
+
 /** 渐进揭示阶段枚举 */
 export const REVEAL_STAGES = {
   /** 沉浸阶段——只有宣纸+引导文字 */

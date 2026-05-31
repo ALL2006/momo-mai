@@ -159,6 +159,43 @@ export class AudioManager {
   }
 
   /**
+   * 晃动低沉嗡声——晃动时持续播放，强度随晃动强度变化
+   * sawtooth波，60Hz，0.1秒，gain随intensity变化
+   * @param {number} intensity - 晃动强度 0~1
+   */
+  playShakeHum(intensity) {
+    if (!this._cfg.enabled) return;
+    if (!this._ensureContext()) return;
+    if (intensity < 0.3) return;
+
+    const ctx = this._ctx;
+    const now = ctx.currentTime;
+
+    // 振荡器：sawtooth波，低沉嗡嗡声
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(55 + intensity * 30, now);
+
+    // 增益包络：随强度缩放，0.1秒衰减
+    const vol = 0.03 + intensity * 0.06;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(vol, now);
+    gain.gain.linearRampToValueAtTime(0, now + 0.1);
+
+    // 低通滤波器（让嗡声更沉闷）
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(200, now);
+
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(this._masterGain);
+
+    osc.start(now);
+    osc.stop(now + 0.1);
+  }
+
+  /**
    * 释放AudioContext资源
    */
   dispose() {
