@@ -157,16 +157,32 @@ const INTRO = {
   tapStart: 2.5,
 };
 
-/** 模式卡片布局参数 */
+/** 模式卡片布局参数（大厂级触摸优化） */
 const CARD_LAYOUT = {
-  height: 72,
-  gap: 10,
+  /** 卡片高度（≥76px 满足 44pt 最小触摸目标 + 文字行距） */
+  height: 76,
+  /** 卡片间距（16px 防误触隔离带） */
+  gap: 16,
+  /** 卡片水平内边距 */
   paddingX: 28,
+  /** 卡片圆角 */
   radius: 12,
+  /** 未选中背景 */
   bgColor: 'rgba(245,240,232,0.6)',
+  /** 未选中边框 */
   borderColor: 'rgba(26,26,26,0.12)',
-  activeBorderColor: 'rgba(196,149,58,0.6)',
-  activeBgColor: 'rgba(245,240,232,0.85)',
+  /** 选中边框（金色） */
+  activeBorderColor: 'rgba(196,149,58,0.8)',
+  /** 选中背景（提亮） */
+  activeBgColor: 'rgba(252,248,240,0.9)',
+  /** 按压态背景（用户手指正在按下时） */
+  pressedBgColor: 'rgba(196,149,58,0.1)',
+  /** 确认按钮高度 */
+  confirmBtnHeight: 48,
+  /** 确认按钮与最后一张卡片的间距 */
+  confirmBtnGap: 16,
+  /** 拖拽距离阈值（px），小于此值视为点击 */
+  dragThreshold: 10,
 };
 
 export class MenuScene extends Scene {
@@ -243,10 +259,28 @@ export class MenuScene extends Scene {
     this._titleMovedUp = false;
     /** 墨脉上移动画进度（0→1） */
     this._titleMoveProgress = 0;
-    /** 选中的模式ID */
+    /** 选中的模式ID（null=未选中） */
     this._selectedMode = null;
     /** 卡片点击动画 */
     this._cardTapAnim = null;
+
+    // ─── 模式面板滚动状态（大厂级滚动体验） ───
+    /** 面板滚动偏移量（px，负值=向上滚） */
+    this._modePanelScrollY = 0;
+    /** 面板滚动惯性速度（px/s） */
+    this._modePanelVelocity = 0;
+    /** 面板触摸起始Y（区分点击/拖拽） */
+    this._modePanelTouchStartY = 0;
+    /** 面板触摸起始X */
+    this._modePanelTouchStartX = 0;
+    /** 上一次触摸Y（计算拖拽增量） */
+    this._modePanelLastTouchY = 0;
+    /** 是否正在拖动面板 */
+    this._modePanelDragging = false;
+    /** 确认按钮点击区域 */
+    this._confirmBtnArea = null;
+    /** 按压中的卡片索引（-1=无） */
+    this._pressedCardIndex = -1;
 
     // ─── 画卷档案按钮 ───
     this._archiveBtnArea = null;
@@ -353,6 +387,14 @@ export class MenuScene extends Scene {
       }
     }
 
+    // ─── 模式面板惯性滚动 ───
+    if (this._showModeSelect && !this._modePanelDragging && Math.abs(this._modePanelVelocity) > 1) {
+      this._modePanelScrollY += this._modePanelVelocity * dt;
+      this._modePanelVelocity *= 0.92; // 摩擦衰减
+      if (Math.abs(this._modePanelVelocity) < 1) this._modePanelVelocity = 0;
+      this._clampModePanelScroll();
+    }
+
     // ─── 汇聚动画更新 ───
     if (this._converging) {
       this._convergeProgress += dt * 4.0;  // 加速汇聚动画，降低延迟
@@ -414,19 +456,41 @@ export class MenuScene extends Scene {
         // 序章提示面板：点击任意处进入序章
         this._startPrologue();
       } else if (this._showModeSelect) {
-        // 先检测墨灵集市按钮
-        if (this._exchangeBtnArea && this._hitTest(this.input.x, this.input.y, this._exchangeBtnArea)) {
-          import('./ExchangeScene.js').then(({ ExchangeScene }) => {
-            this.game.sceneManager.push(ExchangeScene);
-          });
-        } else if (this._guideBtnArea && this._hitTest(this.input.x, this.input.y, this._guideBtnArea)) {
-          // 执笔秘籍按钮
-          this._showGuidePanel = true;
-          this._guideScrollY = 0;
-        } else {
-          // 检测模式卡片点击
-          this._handleCardClick(this.input.x, this.input.y);
+        // ─── 模式面板交互：支持滚动 + 双步确认 ───
+        if (this.input.justPressed) {
+          // 记录触摸起点，用于区分点击/拖拽
+          this._modePanelTouchStartX = this.input.x;
+          this._modePanelTouchStartY = this.input.y;
+          this._modePanelLastTouchY = this.input.y;
+          this._modePanelDragging = false;
+          // 检测按压中的卡片（视觉反馈用）
+          this._pressedCardIndex = this._hitTestModeCard(this.input.x, this.input.y);
         }
+        if (this.input.isDown) {
+          const dx = this.input.x - this._modePanelTouchStartX;
+          const dy = this.input.y - this._modePanelTouchStartY;
+          if (!this._modePanelDragging && (Math.abs(dy) > CARD_LAYOUT.dragThreshold || Math.abs(dx) > CARD_LAYOUT.dragThreshold)) {
+            this._modePanelDragging = true;
+            this._pressedCardIndex = -1; // 拖拽时取消按压态
+          }
+          if (this._modePanelDragging) {
+            const scrollDelta = this.input.y - this._modePanelLastTouchY;
+            this._modePanelScrollY += scrollDelta;
+            this._modePanelVelocity = scrollDelta / dt; // 记录速度用于惯性
+            this._modePanelLastTouchY = this.input.y;
+            this._clampModePanelScroll();
+          }
+        }
+        if (this.input.justReleased) {
+          if (!this._modePanelDragging) {
+            // 短距离 = 点击，处理选择逻辑
+            this._handleModePanelTap(this.input.x, this.input.y);
+          }
+          this._modePanelDragging = false;
+          this._pressedCardIndex = -1;
+        }
+        // 消费输入，不穿透到下层
+        return;
       } else {
         // 第一次点击
         const gamesPlayed = store.get('narrative.gamesPlayed') || 0;
@@ -529,28 +593,106 @@ export class MenuScene extends Scene {
   }
 
   /**
-   * 处理模式卡片点击
+   * 面板触摸点击处理——双步确认：点击卡片=选中，点击确认按钮=进入
    */
-  _handleCardClick(x, y) {
+  _handleModePanelTap(x, y) {
+    // 1. 检测确认按钮（仅当已选中时显示）
+    if (this._selectedMode && this._confirmBtnArea && this._hitTest(x, y, this._confirmBtnArea)) {
+      // 确认进入 → 触发汇聚动画
+      this._converging = true;
+      this._convergeProgress = 0;
+      this._convergeX = x;
+      this._convergeY = y;
+      return;
+    }
+
+    // 2. 检测墨灵集市按钮
+    if (this._exchangeBtnArea && this._hitTest(x, y, this._exchangeBtnArea)) {
+      import('./ExchangeScene.js').then(({ ExchangeScene }) => {
+        this.game.sceneManager.push(ExchangeScene);
+      });
+      return;
+    }
+
+    // 3. 检测执笔秘籍按钮
+    if (this._guideBtnArea && this._hitTest(x, y, this._guideBtnArea)) {
+      this._showGuidePanel = true;
+      this._guideScrollY = 0;
+      return;
+    }
+
+    // 4. 检测模式卡片——点击=选中/取消选中（不直接进入）
     const modes = this._getModes();
-    const startY = this._getModePanelStartY();
+    const panelStartY = this._getModePanelStartY();
+    // 确认按钮占用的底部空间
+    const confirmSpace = this._selectedMode ? (CARD_LAYOUT.confirmBtnHeight + CARD_LAYOUT.confirmBtnGap) : 0;
+    const viewHeight = this.height - panelStartY - confirmSpace;
 
     for (let i = 0; i < modes.length; i++) {
-      const cardY = startY + i * (CARD_LAYOUT.height + CARD_LAYOUT.gap);
+      const cardY = panelStartY + i * (CARD_LAYOUT.height + CARD_LAYOUT.gap) + this._modePanelScrollY;
       const cardX = CARD_LAYOUT.paddingX;
       const cardW = this.width - CARD_LAYOUT.paddingX * 2;
 
-      if (x >= cardX && x <= cardX + cardW && y >= cardY && y <= cardY + CARD_LAYOUT.height) {
-        this._selectedMode = modes[i].id;
-        this._cardTapAnim = { index: i, progress: 0 };
-
-        // 触发汇聚动画然后切换
-        this._converging = true;
-        this._convergeProgress = 0;
-        this._convergeX = x;
-        this._convergeY = y;
-        break;
+      if (x >= cardX && x <= cardX + cardW &&
+          y >= cardY && y <= cardY + CARD_LAYOUT.height &&
+          cardY + CARD_LAYOUT.height > panelStartY && cardY < panelStartY + viewHeight) {
+        const modeId = modes[i].id;
+        if (this._selectedMode === modeId) {
+          // 再次点击已选中的卡片 → 取消选中
+          this._selectedMode = null;
+        } else {
+          // 选中新卡片
+          this._selectedMode = modeId;
+          this._cardTapAnim = { index: i, progress: 0 };
+        }
+        return;
       }
+    }
+
+    // 5. 点击卡片以外区域 → 取消选中
+    this._selectedMode = null;
+  }
+
+  /**
+   * 命中检测：返回触摸点所在的卡片索引（-1=未命中）
+   */
+  _hitTestModeCard(x, y) {
+    const modes = this._getModes();
+    const panelStartY = this._getModePanelStartY();
+    const confirmSpace = this._selectedMode ? (CARD_LAYOUT.confirmBtnHeight + CARD_LAYOUT.confirmBtnGap) : 0;
+    const viewHeight = this.height - panelStartY - confirmSpace;
+
+    for (let i = 0; i < modes.length; i++) {
+      const cardY = panelStartY + i * (CARD_LAYOUT.height + CARD_LAYOUT.gap) + this._modePanelScrollY;
+      const cardX = CARD_LAYOUT.paddingX;
+      const cardW = this.width - CARD_LAYOUT.paddingX * 2;
+
+      if (x >= cardX && x <= cardX + cardW &&
+          y >= cardY && y <= cardY + CARD_LAYOUT.height &&
+          cardY + CARD_LAYOUT.height > panelStartY && cardY < panelStartY + viewHeight) {
+        return i;
+      }
+    }
+    return -1;
+  }
+
+  /**
+   * 钳制面板滚动范围（防止滚出边界）
+   */
+  _clampModePanelScroll() {
+    const modes = this._getModes();
+    const totalContentH = modes.length * (CARD_LAYOUT.height + CARD_LAYOUT.gap) - CARD_LAYOUT.gap;
+    const panelStartY = this._getModePanelStartY();
+    const confirmSpace = this._selectedMode ? (CARD_LAYOUT.confirmBtnHeight + CARD_LAYOUT.confirmBtnGap) : 0;
+    const viewHeight = this.height - panelStartY - confirmSpace;
+    const maxScroll = Math.max(0, totalContentH - viewHeight);
+    // 顶部弹性阻尼（下拉不超过30px）
+    this._modePanelScrollY = Math.min(30, this._modePanelScrollY);
+    // 底部阻尼
+    this._modePanelScrollY = Math.max(-maxScroll - 30, this._modePanelScrollY);
+    // 非拖拽时回弹到合法范围
+    if (!this._modePanelDragging && Math.abs(this._modePanelVelocity) < 1) {
+      this._modePanelScrollY = Math.min(0, Math.max(-maxScroll, this._modePanelScrollY));
     }
   }
 
@@ -712,13 +854,13 @@ export class MenuScene extends Scene {
       this._renderConverge(ctx);
     }
 
-    // 10. 画卷档案按钮（开场完成后显示）
-    if (this._tapAlpha > 0 && !this._converging) {
+    // 10. 画卷档案按钮（开场完成后显示，模式面板打开时隐藏）
+    if (this._tapAlpha > 0 && !this._converging && !this._showModeSelect) {
       this._renderArchiveButton(ctx, width, height);
     }
 
-    // 11. 墨脉旅程提示（菜单底部，简洁文字替代粗糙进度条）
-    if (this._subtitleAlpha > 0.5 && !this._converging) {
+    // 11. 墨脉旅程提示（菜单底部，模式面板打开时隐藏）
+    if (this._subtitleAlpha > 0.5 && !this._converging && !this._showModeSelect) {
       this._renderJourneyHint(ctx, width, height);
     }
 
@@ -888,37 +1030,49 @@ export class MenuScene extends Scene {
   }
 
   /**
-   * 渲染模式选择面板
+   * 渲染模式选择面板——可滚动 + 双步确认
    */
   _renderModeSelect(ctx, width, height) {
     ctx.save();
     ctx.globalAlpha = this._panelAlpha;
 
     const modes = this._getModes();
-    const startY = this._getModePanelStartY();
+    const panelStartY = this._getModePanelStartY();
+    const confirmSpace = this._selectedMode ? (CARD_LAYOUT.confirmBtnHeight + CARD_LAYOUT.confirmBtnGap) : 0;
+    const viewHeight = height - panelStartY - confirmSpace;
 
     // ─── 面板标题 ───
     ctx.fillStyle = 'rgba(26,26,26,0.6)';
     ctx.font = '14px serif';
     ctx.textAlign = 'center';
-    ctx.fillText('选择你的墨路', width / 2, startY - 16);
+    ctx.fillText('选择你的墨路', width / 2, panelStartY - 16);
 
-    // ─── 渲染每个模式卡片 ───
+    // ─── 裁剪区域（防止卡片溢出可视区） ───
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, panelStartY, width, viewHeight);
+    ctx.clip();
+
+    // ─── 渲染每个模式卡片（带滚动偏移） ───
     for (let i = 0; i < modes.length; i++) {
       const mode = modes[i];
-      const cardY = startY + i * (CARD_LAYOUT.height + CARD_LAYOUT.gap);
+      const cardY = panelStartY + i * (CARD_LAYOUT.height + CARD_LAYOUT.gap) + this._modePanelScrollY;
       const cardX = CARD_LAYOUT.paddingX;
       const cardW = width - CARD_LAYOUT.paddingX * 2;
       const cardH = CARD_LAYOUT.height;
 
+      // 跳过完全不可见的卡片（性能优化）
+      if (cardY + cardH < panelStartY || cardY > panelStartY + viewHeight) continue;
+
       const isSelected = this._selectedMode === mode.id;
+      const isPressed = this._pressedCardIndex === i;
       const isTapping = this._cardTapAnim && this._cardTapAnim.index === i;
 
-      // 点击缩放效果
+      // 选中卡片微上浮效果
       let scale = 1;
       if (isTapping) {
         const p = this._cardTapAnim.progress;
-        scale = p < 0.3 ? 1 - p * 0.1 : 0.97 + (p - 0.3) * 0.03 / 0.7;
+        scale = p < 0.3 ? 1 - p * 0.05 : 0.985 + (p - 0.3) * 0.015 / 0.7;
       }
 
       ctx.save();
@@ -930,13 +1084,27 @@ export class MenuScene extends Scene {
         ctx.translate(-cardCX, -cardCY);
       }
 
-      // 卡片背景
-      ctx.fillStyle = isSelected ? CARD_LAYOUT.activeBgColor : CARD_LAYOUT.bgColor;
+      // 选中态阴影（模拟上浮）
+      if (isSelected) {
+        ctx.shadowColor = 'rgba(196,149,58,0.2)';
+        ctx.shadowBlur = 12;
+        ctx.shadowOffsetY = 3;
+      }
+
+      // 卡片背景——三态：普通/按压/选中
+      if (isPressed && !isSelected) {
+        ctx.fillStyle = CARD_LAYOUT.pressedBgColor;
+      } else {
+        ctx.fillStyle = isSelected ? CARD_LAYOUT.activeBgColor : CARD_LAYOUT.bgColor;
+      }
       ctx.beginPath();
       this._roundedRect(ctx, cardX, cardY, cardW, cardH, CARD_LAYOUT.radius);
       ctx.fill();
+      ctx.shadowColor = 'transparent';
+      ctx.shadowBlur = 0;
+      ctx.shadowOffsetY = 0;
 
-      // 美化：水墨竹兰纹卡片背景
+      // 美化：水墨竹兰纹卡片背景（选中时不叠加，保持清晰）
       if (!isSelected) {
         ctx.save();
         ctx.beginPath();
@@ -953,87 +1121,175 @@ export class MenuScene extends Scene {
       this._roundedRect(ctx, cardX, cardY, cardW, cardH, CARD_LAYOUT.radius);
       ctx.stroke();
 
+      // 选中指示器——左侧金色竖条
+      if (isSelected) {
+        ctx.fillStyle = 'rgba(196,149,58,0.7)';
+        ctx.beginPath();
+        this._roundedRect(ctx, cardX + 4, cardY + 14, 3, cardH - 28, 1.5);
+        ctx.fill();
+      }
+
       // 图标
-      ctx.fillStyle = 'rgba(26,26,26,0.7)';
+      ctx.fillStyle = isSelected ? 'rgba(196,149,58,0.9)' : 'rgba(26,26,26,0.7)';
       ctx.font = '24px serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(mode.icon, cardX + 32, cardY + cardH / 2);
 
       // 模式名称
-      ctx.fillStyle = 'rgba(26,26,26,0.85)';
+      ctx.fillStyle = isSelected ? 'rgba(26,26,26,0.95)' : 'rgba(26,26,26,0.85)';
       ctx.font = 'bold 15px serif';
       ctx.textAlign = 'left';
       ctx.fillText(mode.name, cardX + 58, cardY + cardH / 2 - 10);
 
       // 模式描述
-      ctx.fillStyle = 'rgba(26,26,26,0.45)';
+      ctx.fillStyle = isSelected ? 'rgba(26,26,26,0.6)' : 'rgba(26,26,26,0.45)';
       ctx.font = '11px serif';
       ctx.fillText(mode.desc, cardX + 58, cardY + cardH / 2 + 12);
 
       ctx.restore();
     }
 
-    // ─── 执笔秘籍按钮（面板左下角） ───
-    const lastCardY = startY + modes.length * (CARD_LAYOUT.height + CARD_LAYOUT.gap);
+    ctx.restore(); // 结束裁剪
+
+    // ─── 顶部/底部渐隐遮罩（暗示可滚动） ───
+    const totalContentH = modes.length * (CARD_LAYOUT.height + CARD_LAYOUT.gap) - CARD_LAYOUT.gap;
+    const needScroll = totalContentH > viewHeight;
+
+    if (needScroll) {
+      // 顶部遮罩（当有内容被滚上去时显示）
+      if (this._modePanelScrollY < 0) {
+        const fadeH = 24;
+        const fadeGrad = ctx.createLinearGradient(0, panelStartY, 0, panelStartY + fadeH);
+        fadeGrad.addColorStop(0, 'rgba(245,240,232,0.7)');
+        fadeGrad.addColorStop(1, 'rgba(245,240,232,0)');
+        ctx.fillStyle = fadeGrad;
+        ctx.fillRect(0, panelStartY, width, fadeH);
+      }
+      // 底部遮罩（当还有内容在下方时显示）
+      if (-this._modePanelScrollY + viewHeight < totalContentH) {
+        const fadeH = 24;
+        const fadeGrad = ctx.createLinearGradient(0, panelStartY + viewHeight - fadeH, 0, panelStartY + viewHeight);
+        fadeGrad.addColorStop(0, 'rgba(245,240,232,0)');
+        fadeGrad.addColorStop(1, 'rgba(245,240,232,0.7)');
+        ctx.fillStyle = fadeGrad;
+        ctx.fillRect(0, panelStartY + viewHeight - fadeH, width, fadeH);
+      }
+    }
+
+    // ─── 确认按钮（选中后从底部滑入） ───
+    if (this._selectedMode) {
+      const selectedModeObj = modes.find(m => m.id === this._selectedMode);
+      if (selectedModeObj) {
+        this._renderConfirmButton(ctx, width, height, selectedModeObj);
+      }
+    }
+
+    // ─── 底部工具按钮（执笔秘籍 + 墨灵集市） ───
+    // 固定在确认按钮上方（或卡片列表底部），不随滚动
+    this._renderToolbarButtons(ctx, width, height, confirmSpace);
+
+    ctx.restore();
+  }
+
+  /**
+   * 渲染确认进入按钮（底部固定，带模式名称）
+   */
+  _renderConfirmButton(ctx, width, height, modeObj) {
+    const btnW = width - CARD_LAYOUT.paddingX * 2;
+    const btnH = CARD_LAYOUT.confirmBtnHeight;
+    const btnX = CARD_LAYOUT.paddingX;
+    const btnY = height - btnH - 16;
+    const btnR = btnH / 2; // 全圆角胶囊按钮
+
+    this._confirmBtnArea = { x: btnX, y: btnY, w: btnW, h: btnH };
+
+    // 按钮阴影
+    ctx.save();
+    ctx.shadowColor = 'rgba(196,149,58,0.3)';
+    ctx.shadowBlur = 16;
+    ctx.shadowOffsetY = 4;
+
+    // 金色渐变背景
+    const grad = ctx.createLinearGradient(btnX, btnY, btnX + btnW, btnY);
+    grad.addColorStop(0, 'rgba(196,149,58,0.85)');
+    grad.addColorStop(0.5, 'rgba(210,165,70,0.9)');
+    grad.addColorStop(1, 'rgba(196,149,58,0.85)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    this._roundedRect(ctx, btnX, btnY, btnW, btnH, btnR);
+    ctx.fill();
+    ctx.shadowColor = 'transparent';
+    ctx.shadowBlur = 0;
+
+    // 按钮文字
+    ctx.fillStyle = 'rgba(255,255,255,0.95)';
+    ctx.font = 'bold 16px serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`进入 · ${modeObj.name}`, btnX + btnW / 2, btnY + btnH / 2);
+
+    ctx.restore();
+  }
+
+  /**
+   * 渲染底部工具按钮（执笔秘籍 + 墨灵集市，固定位置不随滚动）
+   */
+  _renderToolbarButtons(ctx, width, height, confirmSpace) {
+    const btnRowY = height - confirmSpace - 44;
     const guideBtnX = CARD_LAYOUT.paddingX;
-    const guideBtnY = lastCardY + 8;
     const guideBtnW = 90;
     const guideBtnH = 30;
     const guideBtnR = 8;
 
-    this._guideBtnArea = { x: guideBtnX, y: guideBtnY, w: guideBtnW, h: guideBtnH };
+    this._guideBtnArea = { x: guideBtnX, y: btnRowY, w: guideBtnW, h: guideBtnH };
 
     ctx.fillStyle = 'rgba(196,149,58,0.12)';
     ctx.beginPath();
-    this._roundedRect(ctx, guideBtnX, guideBtnY, guideBtnW, guideBtnH, guideBtnR);
+    this._roundedRect(ctx, guideBtnX, btnRowY, guideBtnW, guideBtnH, guideBtnR);
     ctx.fill();
 
     ctx.strokeStyle = 'rgba(196,149,58,0.25)';
     ctx.lineWidth = 0.8;
     ctx.beginPath();
-    this._roundedRect(ctx, guideBtnX, guideBtnY, guideBtnW, guideBtnH, guideBtnR);
+    this._roundedRect(ctx, guideBtnX, btnRowY, guideBtnW, guideBtnH, guideBtnR);
     ctx.stroke();
 
     ctx.fillStyle = 'rgba(196,149,58,0.65)';
     ctx.font = '12px serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('执笔秘籍', guideBtnX + guideBtnW / 2, guideBtnY + guideBtnH / 2);
+    ctx.fillText('执笔秘籍', guideBtnX + guideBtnW / 2, btnRowY + guideBtnH / 2);
 
-    // ─── 墨灵集市按钮（执笔秘籍右侧） ───
+    // ─── 墨灵集市按钮 ───
     const exBtnGap = 10;
     const exBtnX = guideBtnX + guideBtnW + exBtnGap;
-    const exBtnY = guideBtnY;
     const exBtnH2 = 30;
     const exBtnR = 8;
 
-    // 获取墨脉余额
     const momaiBalance = store.getMomaiBalance ? store.getMomaiBalance() : 0;
     const exBtnText = `墨灵集市 ✦${momaiBalance}`;
     ctx.font = '12px serif';
     const exBtnW = Math.max(100, ctx.measureText(exBtnText).width + 20);
 
-    this._exchangeBtnArea = { x: exBtnX, y: exBtnY, w: exBtnW, h: exBtnH2 };
+    this._exchangeBtnArea = { x: exBtnX, y: btnRowY, w: exBtnW, h: exBtnH2 };
 
     ctx.fillStyle = 'rgba(196,149,58,0.15)';
     ctx.beginPath();
-    this._roundedRect(ctx, exBtnX, exBtnY, exBtnW, exBtnH2, exBtnR);
+    this._roundedRect(ctx, exBtnX, btnRowY, exBtnW, exBtnH2, exBtnR);
     ctx.fill();
 
     ctx.strokeStyle = 'rgba(196,149,58,0.35)';
     ctx.lineWidth = 0.8;
     ctx.beginPath();
-    this._roundedRect(ctx, exBtnX, exBtnY, exBtnW, exBtnH2, exBtnR);
+    this._roundedRect(ctx, exBtnX, btnRowY, exBtnW, exBtnH2, exBtnR);
     ctx.stroke();
 
     ctx.fillStyle = 'rgba(196,149,58,0.75)';
     ctx.font = '12px serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(exBtnText, exBtnX + exBtnW / 2, exBtnY + exBtnH2 / 2);
-
-    ctx.restore();
+    ctx.fillText(exBtnText, exBtnX + exBtnW / 2, btnRowY + exBtnH2 / 2);
   }
 
   /**
